@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Painel da loja | Sensação Mix</title>
+  <link rel="stylesheet" href="./painel.css">
+  <script src="./painel.js" defer></script>
+</head>
+<body>
+  <main id="login" class="login-page" hidden>
+    <form id="login-form" class="login-card">
+      <a class="brand" href="./" aria-label="Voltar ao cardápio"><img src="./logo-sensacao-mix.webp" alt="Sensação Mix"></a>
+      <h1>Acesso da loja</h1>
+      <label for="password">Senha administrativa</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Entrar</button>
+      <p id="login-message" class="form-message" role="alert"></p>
+      <a href="./" class="text-link">Voltar ao cardápio</a>
+    </form>
+  </main>
+
+  <div id="dashboard" class="dashboard" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="./" aria-label="Abrir cardápio público"><img src="./logo-sensacao-mix.webp" alt="Sensação Mix"></a>
+      <nav aria-label="Gerenciamento da loja">
+        <button type="button" data-view="orders">Pedidos</button>
+        <button type="button" data-view="menu">Cardápio e estoque</button>
+        <button type="button" data-view="printing">Impressão</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <a href="./">Ver site da loja ↗</a>
+        <button type="button" id="logout">Sair</button>
+      </div>
+    </aside>
+    <main class="workspace">
+      <header class="page-heading">
+        <div><p class="eyebrow">Painel da Sensação Mix</p><h1 id="heading" tabindex="-1">Pedidos</h1></div>
+        <button type="button" class="secondary" id="refresh">Atualizar</button>
+      </header>
+      <p id="status-message" class="status-message" role="status"></p>
+
+      <section id="orders-view" aria-labelledby="heading" hidden>
+        <div id="order-stats" class="stats"></div>
+        <div class="toolbar">
+          <label>Buscar pedido<input id="order-search" type="search" placeholder="Nome, telefone ou código"></label>
+          <label>Status<select id="order-filter"><option value="">Todos</option></select></label>
+        </div>
+        <div id="order-list" class="order-list"></div>
+      </section>
+
+      <section id="menu-view" aria-labelledby="heading" hidden>
+        <div id="menu-stats" class="stats"></div>
+        <div class="toolbar">
+          <label>Buscar produto<input id="product-search" type="search" placeholder="Nome ou descrição"></label>
+          <label>Categoria<select id="category-filter"><option value="">Todas</option></select></label>
+          <label>Disponibilidade<select id="availability-filter"><option value="">Todas</option><option value="available">À venda</option><option value="soldout">Sem estoque</option><option value="hidden">Ocultos</option></select></label>
+          <button type="button" class="primary" id="new-product">+ Novo produto</button>
+        </div>
+        <div id="product-list" class="product-list"></div>
+      </section>
+
+      <section id="printing-view" aria-labelledby="heading" hidden>
+        <div class="surface printer-card">
+          <h2>Impressão automática</h2>
+          <p id="printer-status"></p>
+          <form id="printer-form" hidden>
+            <label>Impressora<select id="printer" required><option value="">Escolher impressora</option></select></label>
+            <label>Papel<select id="paper"><option value="thermal80">Bobina térmica 80 mm</option><option value="driver">Padrão da impressora (ex.: A4)</option></select></label>
+            <button class="primary" type="submit">Salvar impressora</button>
+          </form>
+          <p class="printer-download"><a class="text-link" href="https://github.com/ultranetinformatica17-bot/Sensa-o-Mix/blob/main/instalar-impressao.ps1" target="_blank" rel="noopener">Baixar o agente para Windows ↗</a></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="editor">
+    <form id="product-form">
+      <header class="editor-heading"><h2 id="editor-title">Novo produto</h2><button id="editor-close" class="secondary" type="button" aria-label="Fechar editor">×</button></header>
+      <div class="editor-body">
+        <div class="photo-field">
+          <div class="photo-preview"><img id="photo-preview" alt="Prévia da foto" hidden><span id="photo-empty">Sem foto</span></div>
+          <label>Foto do produto<input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          <button id="photo-remove" type="button" class="secondary">Retirar foto</button>
+        </div>
+        <div class="product-fields">
+          <label>Nome<input name="name" required maxlength="120"></label>
+          <label>Descrição e ingredientes<textarea name="desc" maxlength="1000" rows="3"></textarea></label>
+          <div class="two-cols">
+            <label>Categoria<select name="cat" required></select></label>
+            <label>Preço (R$)<input name="price" inputmode="decimal" placeholder="Ex.: 19,90" required></label>
+          </div>
+          <label>Estoque em unidades<input name="stock" type="number" min="0" max="999999" step="1" placeholder="Sem limite"></label>
+          <small>Deixe em branco para vender sem limite. Com zero unidades, o produto sai do cardápio até você repor.</small>
+          <label class="check"><input name="active" type="checkbox"> Mostrar no cardápio quando houver estoque</label>
+        </div>
+      </div>
+      <footer class="editor-footer"><p id="product-error" class="form-message" role="alert"></p><button type="submit" class="primary">Salvar produto</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>

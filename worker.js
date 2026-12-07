@@ -1,5 +1,5 @@
+import { DEFAULT_PRODUCTS } from "./catalog-defaults.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
-const PRICE_BOOK = {"acai-cop-200":{"name":"Açaí no copo · 200 ml","price":9.0},"acai-cop-300":{"name":"Açaí no copo · 300 ml","price":11.0},"acai-cop-400":{"name":"Açaí no copo · 400 ml","price":12.0},"acai-cop-500":{"name":"Açaí no copo · 500 ml","price":14.0},"acai-cop-700":{"name":"Açaí no copo · 700 ml","price":18.0},"acai-tig-200":{"name":"Açaí na tigela · 200 ml","price":9.0},"acai-tig-300":{"name":"Açaí na tigela · 300 ml","price":11.0},"acai-tig-400":{"name":"Açaí na tigela · 400 ml","price":12.0},"acai-tig-500":{"name":"Açaí na tigela · 500 ml","price":14.0},"acai-tig-700":{"name":"Açaí na tigela · 700 ml","price":18.0},"acai-1l":{"name":"Açaí · pote de 1 litro","price":25.0},"dog1":{"name":"Dog 1","price":9.0},"dog2":{"name":"Dog 2","price":10.0},"dog3":{"name":"Dog 3","price":11.0},"dog4":{"name":"Dog 4","price":12.0},"dog5":{"name":"Dog 5","price":13.0},"dog6":{"name":"Dog 6","price":15.0},"dog7":{"name":"Dog 7","price":12.0},"dog8":{"name":"Dog 8","price":14.0},"dog9":{"name":"Dog 9","price":16.0},"dog-sensacao":{"name":"Dog Sensação","price":19.0},"dog-mix":{"name":"Dog Sensação Mix","price":22.0},"dog-forno":{"name":"Dog Sensação ao forno","price":28.0},"shake-300":{"name":"Milk-shake · 300 ml","price":14.0},"shake-400":{"name":"Milk-shake · 400 ml","price":16.0},"shake-500":{"name":"Milk-shake · 500 ml","price":18.0},"shake-700":{"name":"Milk-shake · 700 ml","price":20.0},"water-500":{"name":"Água · 500 ml","price":3.0},"water-1500":{"name":"Água · 1,5 litro","price":5.0},"refri-350":{"name":"Refrigerante · lata 350 ml","price":5.0},"refri-200":{"name":"Refrigerante · 200 ml","price":3.0},"juice":{"name":"Suco natural","price":7.0},"refri-2l":{"name":"Refrigerante · 2 litros","price":10.0},"coke-1l":{"name":"Coca-Cola · 1 litro","price":9.0},"mate-1l":{"name":"Mate Couro · 1 litro","price":8.0},"coke-2l":{"name":"Coca-Cola · 2 litros","price":14.0},"vit-straw":{"name":"Vitamina de morango","price":8.0},"vit-papaya":{"name":"Vitamina de mamão","price":8.0},"vit-banana":{"name":"Banana com Neston","price":9.0},"promo-trad-300":{"name":"Combo Açaí Tradicional","price":30.0},"promo-trad-500":{"name":"Combo Açaí Tradicional","price":35.0},"promo-sens-300":{"name":"Combo Açaí Sensação","price":30.0},"promo-sens-500":{"name":"Combo Açaí Sensação","price":35.0},"combo-dog6":{"name":"Combo Dog 6","price":35.0},"combo-dog-sens":{"name":"Combo Dog Sensação","price":42.0},"extra-granola":{"name":"Adicional - Granola","price":2.0},"extra-bis-preto":{"name":"Adicional - Bis preto","price":3.0},"extra-bis-branco":{"name":"Adicional - Bis branco","price":3.0},"extra-leite-condensado":{"name":"Adicional - Leite condensado","price":3.0},"extra-leite-em-p":{"name":"Adicional - Leite em pó","price":3.0},"extra-amendoim":{"name":"Adicional - Amendoim","price":2.0},"extra-confete":{"name":"Adicional - Confete","price":3.0},"extra-granulado":{"name":"Adicional - Granulado","price":2.0},"extra-mousse-de-maracuj":{"name":"Adicional - Mousse de maracujá","price":3.0},"extra-raspas-de-chocolate-branco":{"name":"Adicional - Raspas de chocolate branco","price":2.5},"extra-raspas-de-chocolate-preto":{"name":"Adicional - Raspas de chocolate preto","price":2.5},"extra-nutella":{"name":"Adicional - Nutella","price":5.0},"extra-chantilly":{"name":"Adicional - Chantilly","price":3.0},"extra-mousse-de-morango":{"name":"Adicional - Mousse de morango","price":3.0},"extra-ovomaltine":{"name":"Adicional - Ovomaltine","price":3.0},"extra-sorvete-bola":{"name":"Adicional - Sorvete (bola)","price":4.0},"extra-coberturas":{"name":"Adicional - Coberturas","price":2.0},"extra-canudinho-de-baunilha":{"name":"Adicional - Canudinho de baunilha","price":2.0},"extra-chocobol":{"name":"Adicional - Chocobol","price":3.0},"extra-morango":{"name":"Adicional - Morango","price":3.0},"extra-abacaxi":{"name":"Adicional - Abacaxi","price":2.0},"extra-kiwi":{"name":"Adicional - Kiwi","price":3.0},"extra-banana":{"name":"Adicional - Banana","price":3.0},"extra-cereja":{"name":"Adicional - Cereja","price":1.5},"extra-manga":{"name":"Adicional - Manga","price":3.0}};
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
@@ -26,8 +26,30 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,expires_at TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_devices(id TEXT PRIMARY KEY,label TEXT NOT NULL,names_json TEXT NOT NULL,seen_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,price_cents INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,stock INTEGER CHECK(stock IS NULL OR stock >= 0),icon TEXT NOT NULL DEFAULT '',tag TEXT NOT NULL DEFAULT '')"),
     db.prepare("CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY,data_url TEXT NOT NULL,updated_at TEXT NOT NULL)")
   ]);
+}
+const CATEGORIES = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
+const ICONS = ["🥣", "🌭", "🥤", "🍨", "🍓", "🥤", "✨"];
+async function initCatalog(db) {
+  if (await db.prepare("SELECT id FROM catalog LIMIT 1").first()) return;
+  await db.prepare(`INSERT OR IGNORE INTO catalog(id,name,description,category,price_cents,icon,tag)
+    SELECT json_extract(value,'$.id'),json_extract(value,'$.name'),json_extract(value,'$.desc'),
+    json_extract(value,'$.cat'),json_extract(value,'$.price'),json_extract(value,'$.icon'),json_extract(value,'$.tag')
+    FROM json_each(?)`).bind(JSON.stringify(DEFAULT_PRODUCTS)).run();
+}
+async function readCatalog(db, admin = false) {
+  await initCatalog(db);
+  const scope = admin ? "" : "WHERE c.active=1 AND (c.stock IS NULL OR c.stock>0)";
+  const rows = await db.prepare(`SELECT c.*,p.updated_at AS photo_version FROM catalog c
+    LEFT JOIN product_photos p ON p.product_id=c.id ${scope} ORDER BY c.rowid`).all();
+  return rows.results.map(row => ({
+    id: row.id, name: row.name, desc: row.description, cat: row.category,
+    price: row.price_cents / 100, icon: row.icon, tag: row.tag,
+    photo: row.photo_version ? "/api/catalog-photo/" + encodeURIComponent(row.id) + "?v=" + encodeURIComponent(row.photo_version) : "",
+    ...(admin ? { active: !!row.active, stock: row.stock } : {})
+  }));
 }
 async function readJson(request, max = 120000) {
   const raw = await request.text();
@@ -54,6 +76,17 @@ async function fetchHandler(request, env) {
   try {
     await initDb(env.DB);
     if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, database: "connected" });
+    if (url.pathname === "/api/menu" && request.method === "GET") return json(await readCatalog(env.DB));
+    const photoRoute = url.pathname.match(/^\/api\/catalog-photo\/([a-z0-9-]+)$/i);
+    if (photoRoute && request.method === "GET") {
+      const photo = await env.DB.prepare("SELECT data_url FROM product_photos WHERE product_id=?").bind(photoRoute[1]).first();
+      if (!photo) return new Response(null, { status: 404 });
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(photo.data_url);
+      if (!match) return new Response(null, { status: 404 });
+      return new Response(Uint8Array.from(atob(match[2]), byte => byte.charCodeAt(0)), {
+        headers: { "content-type": match[1], "x-content-type-options": "nosniff", "cache-control": "public, max-age=60" }
+      });
+    }
 
     if (url.pathname === "/api/orders" && request.method === "POST") {
       const input = await readJson(request);
@@ -62,13 +95,31 @@ async function fetchHandler(request, env) {
       const phone = normalizePhone(customer.phone);
       const fulfillment = input.fulfillment === "pickup" ? "pickup" : "delivery";
       const address = fulfillment === "pickup" ? "Retirada no local" : String(input.address || "").trim().slice(0, 240);
-      const items = Array.isArray(input.items) ? input.items.slice(0, 40).map(item => {
-        const id = String(item.id || "").slice(0, 80), product = PRICE_BOOK[id];
-        const qty = Number(item.qty);
-        if (!product || !Number.isInteger(qty) || qty < 1 || qty > 30) throw new Error("Um item do pedido está inválido.");
-        return { id, name: product.name, qty, price: product.price,
-          options: Array.isArray(item.options) ? item.options.slice(0, 20).map(option => String(option).slice(0, 100)) : [] };
-      }) : [];
+      const requested = Array.isArray(input.items) ? input.items : [];
+      if (!requested.length || requested.length > 40) return json({error:"Confira os itens da sacola."}, 400);
+      await initCatalog(env.DB);
+      const ids = [...new Set(requested.map(item => String(item?.id || "").slice(0, 80)))];
+      const { results } = await env.DB.prepare(`SELECT id,name,price_cents,active,stock FROM catalog WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+      const catalog = new Map(results.map(product => [product.id, product]));
+      const quantities = new Map();
+      const items = [];
+      for (const item of requested) {
+        const id = String(item?.id || "").slice(0, 80), product = catalog.get(id);
+        const qty = Number(item?.qty);
+        if (!product?.active || !Number.isInteger(qty) || qty < 1 || qty > 30) {
+          return json({error:"Há um item indisponível ou inválido. Revise a sacola."}, 409);
+        }
+        const totalQty = (quantities.get(id) || 0) + qty;
+        if (totalQty > 30 || (product.stock !== null && totalQty > product.stock)) {
+          return json({error:"Estoque insuficiente para " + product.name + "."}, 409);
+        }
+        if (Math.round(Number(item.price) * 100) !== product.price_cents) {
+          return json({error:"O preço de " + product.name + " mudou. Revise a sacola antes de confirmar."}, 409);
+        }
+        quantities.set(id, totalQty);
+        items.push({ id, name: product.name, qty, price: product.price_cents / 100,
+          options: Array.isArray(item.options) ? item.options.slice(0, 20).map(option => String(option).slice(0, 100)) : [] });
+      }
       const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
       const payment = String(input.payment || "Pix na entrega");
       if (name.length < 2 || !/^[1-9]\d{9,10}$/.test(phone) || (fulfillment === "delivery" && address.length < 5) || !items.length || cents <= 0 || cents > 500000) {
@@ -77,9 +128,20 @@ async function fetchHandler(request, env) {
       if (!["Pix na entrega", "Dinheiro", "Cartão na entrega"].includes(payment)) return json({ error: "Forma de pagamento inválida." }, 400);
       const id = "SM" + Date.now().toString(36).toUpperCase() + [...crypto.getRandomValues(new Uint8Array(2))].map(n => n.toString(16)).join("").toUpperCase();
       const now = new Date().toISOString();
-      await env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now).run();
-      await env.DB.prepare("INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
-        .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now).run();
+      const updateStock = [...quantities].map(([productId, qty]) => env.DB.prepare(
+        "UPDATE catalog SET stock=CASE WHEN active=0 OR price_cents<>? THEN -1 ELSE stock-? END WHERE id=?"
+      ).bind(catalog.get(productId).price_cents, qty, productId));
+      try {
+        await env.DB.batch([
+          ...updateStock,
+          env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now),
+          env.DB.prepare("INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
+            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now)
+        ]);
+      } catch (error) {
+        if (/CHECK constraint/i.test(String(error))) return json({error:"O estoque ou o preço mudou. Revise a sacola."}, 409);
+        throw error;
+      }
       return json({ ok: true, order: { id, createdAt: now, status: "Recebido", total: cents / 100 } }, 201);
     }
 
@@ -100,6 +162,61 @@ async function fetchHandler(request, env) {
 
     if (url.pathname.startsWith("/api/admin/")) {
       if (!await adminOk(request, env.DB)) return json({ error: "Sessão expirada. Entre novamente." }, 401);
+      if (url.pathname === "/api/admin/logout" && request.method === "POST") {
+        const token = request.headers.get("authorization").replace(/^Bearer\s+/i, "");
+        await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
+        return json({ ok: true });
+      }
+      if (url.pathname === "/api/admin/catalog" && request.method === "GET") return json(await readCatalog(env.DB, true));
+      if (url.pathname === "/api/admin/catalog" && request.method === "PUT") {
+        await initCatalog(env.DB);
+        const input = await readJson(request, 800000);
+        const current = input.id ? await env.DB.prepare("SELECT id,category,icon,tag,stock FROM catalog WHERE id=?")
+          .bind(String(input.id)).first() : null;
+        if (input.id && !current) return json({error:"Produto não encontrado."}, 404);
+        const name = String(input.name || "").trim(), desc = String(input.desc || "").trim();
+        const categoryIndex = CATEGORIES.indexOf(input.cat);
+        const price = input.priceCents;
+        const stock = input.stock ?? null;
+        if (!name || name.length > 120 || desc.length > 1000 || categoryIndex < 0 ||
+          !Number.isInteger(price) || price < 1 || price > 500000 || typeof input.active !== "boolean" ||
+          (stock !== null && (!Number.isInteger(stock) || stock < 0 || stock > 999999))) {
+          return json({error:"Confira nome, categoria, preço e estoque."}, 400);
+        }
+        if (input.photo !== undefined && (typeof input.photo !== "string" || input.photo.length > 700000 ||
+          (input.photo !== "" && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(input.photo)))) {
+          return json({error:"A foto enviada é inválida ou está muito grande."}, 400);
+        }
+        const id = current?.id || crypto.randomUUID();
+        const icon = current?.category === input.cat ? current.icon : ICONS[categoryIndex];
+        const tag = input.cat === "Promoções" ? current?.tag || "Oferta" : "";
+        const now = new Date().toISOString();
+        let product;
+        if (current && input.stock === undefined) {
+          product = env.DB.prepare("UPDATE catalog SET name=?,description=?,category=?,price_cents=?,active=?,icon=?,tag=? WHERE id=?")
+            .bind(name, desc, input.cat, price, Number(input.active), icon, tag, id);
+        } else {
+          product = env.DB.prepare(`INSERT INTO catalog(id,name,description,category,price_cents,active,stock,icon,tag) VALUES(?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,category=excluded.category,
+            price_cents=excluded.price_cents,active=excluded.active,stock=excluded.stock,icon=excluded.icon,tag=excluded.tag`)
+            .bind(id, name, desc, input.cat, price, Number(input.active), stock, icon, tag);
+        }
+        const updates = [product];
+        if (input.photo === "") updates.push(env.DB.prepare("DELETE FROM product_photos WHERE product_id=?").bind(id));
+        else if (input.photo) {
+          updates.push(env.DB.prepare(`INSERT INTO product_photos(product_id,data_url,updated_at) VALUES(?,?,?)
+            ON CONFLICT(product_id) DO UPDATE SET data_url=excluded.data_url,updated_at=excluded.updated_at`)
+            .bind(id, input.photo, now));
+        }
+        await env.DB.batch(updates);
+        return json({ ok: true, id });
+      }
+      if (url.pathname === "/api/admin/catalog/availability" && request.method === "PATCH") {
+        const { id, active } = await readJson(request, 5000);
+        if (typeof id !== "string" || typeof active !== "boolean") return json({error:"Disponibilidade inválida."}, 400);
+        const update = await env.DB.prepare("UPDATE catalog SET active=? WHERE id=?").bind(Number(active), id).run();
+        return update.meta.changes ? json({ok:true}) : json({error:"Produto não encontrado."}, 404);
+      }
       if (url.pathname === "/api/admin/printers") {
         if (request.method === "GET") {
           const devices = await env.DB.prepare("SELECT id,label,names_json FROM printer_devices WHERE seen_at > ? ORDER BY label")
@@ -122,7 +239,7 @@ async function fetchHandler(request, env) {
       if (url.pathname === "/api/admin/orders" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").all();
         return json((rows.results || []).map(row => ({
-          id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100,
+          id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at,
           customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,
           address: row.address, reference: row.reference, point: JSON.parse(row.point_json || "null"),
           payment: row.payment, note: row.note, items: JSON.parse(row.items_json)
