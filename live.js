@@ -8,6 +8,17 @@
   });
   const money = value => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const safe = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const accountButton = document.getElementById("openAccount");
+  let activeCustomer = null;
+  async function readCustomer() {
+    const response = await api("/customer/session");
+    if (!response.ok) throw new Error("Não foi possível conferir sua conta. Tente novamente.");
+    activeCustomer = (await response.json()).customer;
+    accountButton.textContent = activeCustomer ? "Meus pedidos" : "Entrar / Cadastrar";
+    accountButton.setAttribute("aria-label",accountButton.textContent);
+    return activeCustomer;
+  }
+  readCustomer().catch(() => {});
   window.productPhoto = product => product.photo
     ? '<img class="product-photo" src="' + safe(product.photo) + '" alt="' + safe(product.name) + '" loading="lazy">'
     : "<span>" + safe(product.icon) + "</span>";
@@ -35,17 +46,33 @@
   });
 
   const oldCheckout = window.checkout;
-  window.checkout = function () {
+  window.checkout = async function () {
+    let profile;
+    try { profile = await readCustomer(); }
+    catch (error) { window.toast(error.message); return; }
     oldCheckout();
     const notice = document.querySelector("#checkoutForm .notice");
     const button = document.querySelector('#checkoutForm button[type="submit"]');
     if (!button) return;
     try {
       const saved = JSON.parse(localStorage.getItem("sm-customer") || "{}");
-      document.querySelector("#custPhone").value = saved.phone || "";
-      document.querySelector("#custName").value = saved.name || "";
+      document.querySelector("#custPhone").value = profile?.phone || saved.phone || "";
+      document.querySelector("#custName").value = profile?.name || saved.name || "";
     } catch { /* The checkout still works without a saved profile. */ }
-    if (notice) notice.textContent = "Seu pedido será enviado diretamente à loja.";
+    if (profile) {
+      document.querySelector("#custPhone").value = profile.phone;
+      document.querySelector("#custPhone").readOnly = true;
+    }
+    if (notice) {
+      notice.textContent = profile ? "Este pedido ficará no histórico da sua conta." : "Quer acompanhar este pedido em outro aparelho? ";
+      if (!profile) {
+        const link = document.createElement("a");
+        link.href = "./conta.html?voltar=pedido";
+        link.textContent = "Entre ou crie uma conta";
+        link.style.textDecoration = "underline";
+        notice.append(link," antes de confirmar.");
+      }
+    }
     if (button) button.textContent = "Confirmar pedido";
   };
   window.submitDemoOrder = async function (event) {
@@ -55,12 +82,17 @@
     const payload = {
       customer, fulfillment: form.get("fulfillment"), address: form.get("custAddress") || "",
       reference: form.get("reference") || "", point: window.getPickedPoint ? window.getPickedPoint() : null,
-      payment: form.get("payment"), note: form.get("orderNote") || "", items: cart
+      payment: form.get("payment"), note: form.get("orderNote") || "", items: cart,
+      useAccount: document.querySelector("#custPhone").readOnly
     };
     const button = document.querySelector('#checkoutForm button[type="submit"]');
     if (button) { button.disabled = true; button.textContent = "Enviando pedido…"; }
     try {
       const response = await post("/orders", payload), data = await response.json();
+      if (response.status === 401 && payload.useAccount) {
+        location.assign("./conta.html?voltar=pedido");
+        return;
+      }
       if (response.status === 409) {
         closeModal();
         await refreshCatalog();
@@ -69,10 +101,14 @@
         return;
       }
       if (!response.ok) throw new Error(data.error || "Não foi possível enviar o pedido.");
-      localStorage.setItem("sm-customer", JSON.stringify(customer));
-      const ids = JSON.parse(localStorage.getItem("sm-order-ids") || "[]");
-      ids.unshift(data.order.id);
-      localStorage.setItem("sm-order-ids", JSON.stringify([...new Set(ids)].slice(0, 30)));
+      if (!payload.useAccount) {
+        try {
+          localStorage.setItem("sm-customer", JSON.stringify(customer));
+          const ids = JSON.parse(localStorage.getItem("sm-order-ids") || "[]");
+          ids.unshift(data.order.id);
+          localStorage.setItem("sm-order-ids", JSON.stringify([...new Set(ids)].slice(0, 30)));
+        } catch { /* A local storage error does not undo a received order. */ }
+      }
       cart.length = 0; saveCart(); renderCart(); renderCartCount(); closeModal();
       window.showLiveTracking(data.order);
     } catch (error) {
@@ -95,10 +131,10 @@
       else refresh();
     }, 12000);
   };
-  const oldTrack = window.trackExisting;
   window.trackExisting = function () {
+    if (activeCustomer) { location.assign("./conta.html"); return; }
     const ids = JSON.parse(localStorage.getItem("sm-order-ids") || "[]");
-    if (!ids.length) return oldTrack();
+    if (!ids.length) { location.assign("./conta.html"); return; }
     window.openModal("Acompanhar pedidos", '<div class="modal-body"><p>Pedidos feitos neste aparelho:</p>' +
       ids.map(id => '<button class="pay-option" style="width:100%;text-align:left;margin:7px 0" onclick="window.trackLiveById(\'' + safe(id) + '\')"><span><b>Pedido #' + safe(id) + '</b><br>Consultar andamento</span></button>').join("") + '</div>');
   };
@@ -109,7 +145,11 @@
   };
 
   window.storeLogin = () => { location.href = "./painel.html"; };
-  document.getElementById("openAccount").onclick = () => window.storeLogin();
+  accountButton.onclick = () => { location.assign("./conta.html"); };
   document.getElementById("checkoutBtn").onclick = () => window.checkout();
   document.getElementById("trackOrder").onclick = () => window.trackExisting();
+  if (location.hash === "#finalizar") {
+    history.replaceState(null,"",location.pathname + location.search);
+    refreshCatalog().then(() => window.checkout()).catch(error => window.toast(error.message));
+  }
 })();

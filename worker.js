@@ -1,5 +1,6 @@
 import { DEFAULT_PRODUCTS } from "./catalog-defaults.js";
 import { printSchema, adminPrint, agentPrint } from "./printing.js";
+import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const CORS = {
   "access-control-allow-origin": "*",
@@ -15,10 +16,6 @@ const sha256 = async value => {
   return [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, "0")).join("");
 };
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, "0")).join("");
-function normalizePhone(value) {
-  const digits = String(value ?? "").replace(/\D/g, "");
-  return digits.startsWith("55") && (digits.length === 12 || digits.length === 13) ? digits.slice(2) : digits;
-}
 async function initDb(db) {
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,name TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)"),
@@ -70,13 +67,14 @@ async function fetchHandler(request, env) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=conta1" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
   if (!env.DB) return json({ error: "O banco D1 não está conectado." }, 503);
   try {
     await initDb(env.DB);
+    if (url.pathname.startsWith("/api/customer/")) return await accountRequest(request,env.DB,url,json,readJson);
     if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, database: "connected" });
     if (url.pathname === "/api/menu" && request.method === "GET") return json(await readCatalog(env.DB));
     const photoRoute = url.pathname.match(/^\/api\/catalog-photo\/([a-z0-9-]+)$/i);
@@ -95,6 +93,11 @@ async function fetchHandler(request, env) {
       const customer = input.customer || {};
       const name = String(customer.name || "").trim().slice(0, 120);
       const phone = normalizePhone(customer.phone);
+      const account = await signedInCustomer(request,env.DB);
+      if (input.useAccount && !account) return json({error:"Sua sessão expirou. Entre novamente para salvar o pedido no histórico."}, 401);
+      if (account && (request.headers.get("origin") !== url.origin || phone !== account.phone)) {
+        return json({error:"Use o telefone da conta para finalizar este pedido."}, 400);
+      }
       const fulfillment = input.fulfillment === "pickup" ? "pickup" : "delivery";
       const address = fulfillment === "pickup" ? "Retirada no local" : String(input.address || "").trim().slice(0, 240);
       const requested = Array.isArray(input.items) ? input.items : [];
@@ -128,7 +131,7 @@ async function fetchHandler(request, env) {
         return json({ error: "Confira nome, telefone, endereço e itens do pedido." }, 400);
       }
       if (!["Pix na entrega", "Dinheiro", "Cartão na entrega"].includes(payment)) return json({ error: "Forma de pagamento inválida." }, 400);
-      const id = "SM" + Date.now().toString(36).toUpperCase() + [...crypto.getRandomValues(new Uint8Array(2))].map(n => n.toString(16)).join("").toUpperCase();
+      const id = "SM" + crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase();
       const now = new Date().toISOString();
       const updateStock = [...quantities].map(([productId, qty]) => env.DB.prepare(
         "UPDATE catalog SET stock=CASE WHEN active=0 OR price_cents<>? THEN -1 ELSE stock-? END WHERE id=?"
@@ -138,7 +141,8 @@ async function fetchHandler(request, env) {
           ...updateStock,
           env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now),
           env.DB.prepare("INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
-            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now)
+            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now),
+          ...(account ? [env.DB.prepare("INSERT INTO customer_order_access(order_id,account_id,created_at) VALUES(?,?,?)").bind(id,account.id,now)] : [])
         ]);
       } catch (error) {
         if (/CHECK constraint/i.test(String(error))) return json({error:"O estoque ou o preço mudou. Revise a sacola."}, 409);
