@@ -1,0 +1,31 @@
+.store-themed{
+  --brand-dark:color-mix(in srgb,var(--store-primary) 48%,#08070c);
+  --brand-deep:color-mix(in srgb,var(--store-primary) 38%,#090812);
+  --brand-mid:color-mix(in srgb,var(--store-primary) 61%,#25212b);
+  --brand-action:color-mix(in srgb,var(--store-primary) 55%,#13111a);
+  --brand-light:color-mix(in srgb,var(--store-primary) 9%,#fff);
+  --brand-page:color-mix(in srgb,var(--store-primary) 4%,#fff);
+  --brand-bright:color-mix(in srgb,var(--store-accent) 52%,#fff);
+}
+.store-themed body{
+  --plum:var(--brand-dark);--plum2:var(--brand-mid);--wine:var(--brand-action);
+  --pink:var(--brand-action);--pink2:var(--brand-mid);--yellow:var(--brand-bright);
+  --gold:var(--brand-bright);--purple:var(--brand-mid);--line:var(--brand-light);
+  background:var(--brand-page)
+}
+.store-themed .topline,.store-themed .footer,.store-themed .sidebar,.store-themed .account-header{background:var(--brand-deep)}
+.store-themed .header{background:color-mix(in srgb,var(--brand-dark) 97%,transparent)}
+.store-themed .hero{background:radial-gradient(ellipse at 80% 5%,var(--brand-mid),transparent 36%),linear-gradient(135deg,var(--brand-dark),var(--brand-deep))}
+.store-themed .hero-card{background:linear-gradient(115deg,var(--brand-dark),var(--brand-mid));border-color:var(--brand-bright)}
+.store-themed .promo,.store-themed .promo:nth-child(2){background:linear-gradient(125deg,var(--brand-mid),var(--brand-deep))}
+.store-themed .hero h1 em,.store-themed .hero-ribbon,.store-themed .primary-btn{box-shadow:none;text-shadow:none}
+.store-themed .orb.one{background:color-mix(in srgb,var(--store-accent) 18%,transparent)}
+.store-themed .orb.two{border-color:color-mix(in srgb,var(--brand-bright) 52%,transparent)}
+.store-themed .product-art{background:radial-gradient(circle,#fff,var(--brand-light))}
+.store-themed .full-btn:hover{background:var(--brand-deep)}
+.store-themed .footer-links,.store-themed .store-contact{color:var(--brand-bright)}
+.store-themed .pay-option:has(input:checked),.store-themed .add-btn,.store-themed .pin,.store-themed .notice,.store-themed .close-btn{background:var(--brand-light)}
+.store-themed .account-tabs [aria-pressed="true"]{background:var(--brand-mid)}
+.store-themed .account-status{color:var(--brand-action)}
+.store-custom-logo .logo-frame img,.store-custom-logo .hero-logo img{width:100%;height:100%;object-fit:contain}
+.store-logo-preview{display:block;width:min(250px,100%);height:104px;object-fit:contain;border-radius:12px;background:#25212b;padding:9px}

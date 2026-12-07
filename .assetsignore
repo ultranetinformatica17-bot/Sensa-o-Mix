@@ -7,6 +7,7 @@ worker.js
 catalog-defaults.js
 printing.js
 whatsapp.js
+store-profile.js
 customer-accounts.js
 instalar-impressao.ps1
 README.md

@@ -24,9 +24,11 @@ async function settings(db) {
   return row ? {...defaults,...JSON.parse(row.config)} : {...defaults};
 }
 
-export async function whatsappPublic(env, json) {
+export async function whatsappPublic(env, json, profile) {
   const config = await settings(env.DB);
-  return json({welcome:config.welcome, available:connected(env) && config.enabled});
+  const welcome = profile.name !== "Sensação Mix" && config.welcome === defaults.welcome
+    ? "Bem-vindo à " + profile.name + "!" : config.welcome;
+  return json({...profile,welcome, available:connected(env) && config.enabled});
 }
 
 export async function whatsappAdmin(request, env, json, readJson) {

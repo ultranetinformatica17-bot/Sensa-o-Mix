@@ -1,0 +1,78 @@
+import { normalizePhone } from "./customer-accounts.js";
+
+export const profileSchema = db => db.prepare(`CREATE TABLE IF NOT EXISTS store_profile(
+  slot INTEGER PRIMARY KEY, profile TEXT NOT NULL, logo_data TEXT, logo_version TEXT)`);
+
+const original = {
+  name:"Sensação Mix", address:"Av. Imperatriz Leopoldina, 1235B", area:"Independência", city:"Montes Claros, MG",
+  phone:"38999233510", instagram:"https://instagram.com/sorveteriasensacao", facebook:"https://facebook.com/sorveteriasensacao",
+  primary:"#461044", accent:"#ffd52f", themed:false
+};
+
+export async function readProfile(db) {
+  const row = await db.prepare("SELECT profile,logo_version FROM store_profile WHERE slot=1").first();
+  return {...original,...(row ? JSON.parse(row.profile) : {}),logo:row?.logo_version
+    ? "/api/loja/logo?v=" + encodeURIComponent(row.logo_version) : "/logo-sensacao-mix.webp",customLogo:!!row?.logo_version};
+}
+
+export async function readLogo(db) {
+  const row = await db.prepare("SELECT logo_data FROM store_profile WHERE slot=1").first();
+  const match = /^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(row?.logo_data || "");
+  if (!match) return new Response(null,{status:404});
+  return new Response(Uint8Array.from(atob(match[2]), character => character.charCodeAt(0)),{
+    headers:{"content-type":match[1],"x-content-type-options":"nosniff","cache-control":"public, max-age=300"}
+  });
+}
+
+function socialUrl(value, host) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  try {
+    const url = new URL(input);
+    if (input.length <= 240 && url.protocol === "https:" && !url.username && !url.password &&
+        [host,"www." + host].includes(url.hostname) && url.pathname !== "/") return url.href;
+  } catch {}
+  return null;
+}
+
+export async function saveProfile(request, db, json, readJson) {
+  const input = await readJson(request,320000);
+  const name = String(input.name || "").trim(), address = String(input.address || "").trim();
+  const area = String(input.area || "").trim(), city = String(input.city || "").trim();
+  const phone = normalizePhone(input.phone);
+  const instagram = socialUrl(input.instagram,"instagram.com"), facebook = socialUrl(input.facebook,"facebook.com");
+  if (!name || name.length > 80 || !address || address.length > 180 || area.length > 80 ||
+      !city || city.length > 100 || !/^[1-9]\d{9,10}$/.test(phone) || instagram === null || facebook === null) {
+    return json({error:"Confira nome, cidade, endereço, telefone com DDD e links das redes sociais."},400);
+  }
+  const primary = String(input.primary || ""), accent = String(input.accent || "");
+  if (![primary,accent].every(value => /^#[a-f0-9]{6}$/i.test(value))) {
+    return json({error:"Escolha cores válidas para a loja."},400);
+  }
+  const logoData = input.logoData;
+  if (logoData !== undefined && (typeof logoData !== "string" || logoData.length > 300000 ||
+      (logoData && !/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(logoData)))) {
+    return json({error:"Envie um logo válido em PNG, WebP ou JPEG."},400);
+  }
+  if (logoData) {
+    try {
+      const image = atob(logoData.slice(logoData.indexOf(",")+1));
+      const valid = logoData.startsWith("data:image/png;") ? image.startsWith("\x89PNG\r\n\x1a\n") :
+        logoData.startsWith("data:image/jpeg;") ? image.startsWith("\xff\xd8\xff") :
+          image.startsWith("RIFF") && image.slice(8,12) === "WEBP";
+      if (!valid) throw new Error("Invalid image");
+    } catch {
+      return json({error:"Não foi possível ler a imagem do logo."},400);
+    }
+  }
+  const profile = JSON.stringify({name,address,area,city,phone,instagram,facebook,primary,accent,
+    themed:primary.toLowerCase() !== original.primary || accent.toLowerCase() !== original.accent || !!logoData || input.customLogo === true});
+  if (logoData === undefined) {
+    await db.prepare(`INSERT INTO store_profile(slot,profile) VALUES(1,?)
+      ON CONFLICT(slot) DO UPDATE SET profile=excluded.profile`).bind(profile).run();
+  } else {
+    await db.prepare("INSERT OR REPLACE INTO store_profile(slot,profile,logo_data,logo_version) VALUES(1,?,?,?)")
+      .bind(profile,logoData || null,logoData ? crypto.randomUUID() : null).run();
+  }
+  return json(await readProfile(db));
+}

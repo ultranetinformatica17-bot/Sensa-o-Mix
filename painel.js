@@ -1,6 +1,6 @@
 const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
 const orderStatuses = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
-const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp" };
+const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp", settings:"Configurações da loja" };
 const printLabels = {
   waiting: "Aguardando", printing: "Enviando", sent: "Enviado ao Windows",
   failed: "Falhou", review: "Conferir na loja", cancelled: "Cancelado"
@@ -87,6 +87,8 @@ async function refresh() {
       renderPrintState(state, true);
     } else if (current === "whatsapp") {
       renderWhatsApp(await request("whatsapp"));
+    } else if (current === "settings") {
+      renderStoreSettings(await request("store-profile"));
     } else {
       await refreshOrders();
     }
@@ -94,6 +96,103 @@ async function refresh() {
     if (current === view) notify(error.message, true);
   }
 }
+
+const storeForm = id("store-settings");
+const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent"];
+let pendingLogo, customLogo;
+let readingLogo = false;
+function renderStoreSettings(profile) {
+  pendingLogo = undefined;
+  customLogo = profile.customLogo;
+  for (const name of storeFields) storeForm.elements[name].value = profile[name];
+  id("store-logo-preview").src = profile.logo;
+  id("store-logo-input").value = "";
+}
+
+function logoColors(image) {
+  const sample = document.createElement("canvas");
+  sample.width = sample.height = 64;
+  const context = sample.getContext("2d",{willReadFrequently:true});
+  context.drawImage(image,0,0,64,64);
+  const {data} = context.getImageData(0,0,64,64);
+  const buckets = new Map();
+  for (let i=0;i<data.length;i+=4) {
+    const rgb = [data[i],data[i+1],data[i+2]];
+    const high = Math.max(...rgb), low = Math.min(...rgb), chroma = high-low;
+    if (data[i+3]<128 || chroma<30 || high<55) continue;
+    const key = rgb.map(value => Math.round(value/48)).join(",");
+    const entry = buckets.get(key) || {rgb:[0,0,0],count:0,weight:0};
+    rgb.forEach((value,channel) => { entry.rgb[channel] += value; });
+    entry.count++;
+    entry.weight += chroma/255;
+    buckets.set(key,entry);
+  }
+  const colors = [...buckets.values()].sort((a,b) => b.weight-a.weight)
+    .map(entry => entry.rgb.map(value => Math.round(value/entry.count)));
+  const primary = colors[0] || [66,66,70];
+  const accent = colors.find(rgb => rgb.reduce((sum,value,i) => sum+Math.abs(value-primary[i]),0)>170)
+    || primary.map(value => Math.round(value*0.55+114));
+  const hex = rgb => "#" + rgb.map(value => value.toString(16).padStart(2,"0")).join("");
+  return [hex(primary),hex(accent)];
+}
+
+id("store-logo-input").onchange = async event => {
+  const file = event.currentTarget.files[0];
+  if (!file) return;
+  if (!["image/png","image/webp","image/jpeg"].includes(file.type) || file.size > 10_000_000) {
+    notify("Escolha um PNG, WebP ou JPEG de até 10 MB.",true);
+    return;
+  }
+  const source = URL.createObjectURL(file);
+  const button = storeForm.querySelector('button[type="submit"]');
+  readingLogo = button.disabled = event.currentTarget.disabled = true;
+  const input = event.currentTarget;
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1,800/Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width = Math.max(1,Math.round(image.naturalWidth*scale));
+    canvas.height = Math.max(1,Math.round(image.naturalHeight*scale));
+    canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+    const logo = canvas.toDataURL("image/webp",0.82);
+    if (logo.length>300000) throw new Error("A imagem comprimida ainda está grande. Tente um logo menor.");
+    pendingLogo = logo;
+    [storeForm.elements.primary.value,storeForm.elements.accent.value] = logoColors(canvas);
+    id("store-logo-preview").src = logo;
+    notify("Logo e cores sugeridas. Salve para publicar.");
+  } catch (error) {
+    notify(error.message || "Não foi possível ler o logo.",true);
+  } finally {
+    URL.revokeObjectURL(source);
+    readingLogo = button.disabled = input.disabled = false;
+  }
+};
+id("store-logo-reset").onclick = () => {
+  if (readingLogo) return;
+  pendingLogo = "";
+  customLogo = false;
+  storeForm.elements.primary.value = "#461044";
+  storeForm.elements.accent.value = "#ffd52f";
+  id("store-logo-input").value = "";
+  id("store-logo-preview").src = "/logo-sensacao-mix.webp";
+};
+storeForm.onsubmit = async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  if (readingLogo) return;
+  button.disabled = true;
+  try {
+    const fields = new FormData(storeForm);
+    const body = Object.fromEntries(storeFields.map(name => [name,fields.get(name)]));
+    const profile = await request("store-profile",{method:"PUT",body:{...body,logoData:pendingLogo,customLogo}});
+    renderStoreSettings(profile);
+    window.applyStoreProfile?.(profile);
+    notify("Configurações publicadas no cardápio.");
+  } catch (error) { notify(error.message,true); }
+  finally { button.disabled = false; }
+};
 
 function renderWhatsApp({config,connected,activity}) {
   const fields = id("whatsapp-options").elements;

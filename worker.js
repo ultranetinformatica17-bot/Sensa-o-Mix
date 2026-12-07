@@ -2,6 +2,7 @@ import { DEFAULT_PRODUCTS } from "./catalog-defaults.js";
 import { printSchema, adminPrint, agentPrint } from "./printing.js";
 import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
 import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
+import { profileSchema, readProfile, readLogo, saveProfile } from "./store-profile.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const CORS = {
   "access-control-allow-origin": "*",
@@ -27,7 +28,7 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,price_cents INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,stock INTEGER CHECK(stock IS NULL OR stock >= 0),icon TEXT NOT NULL DEFAULT '',tag TEXT NOT NULL DEFAULT '')"),
     db.prepare("CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY,data_url TEXT NOT NULL,updated_at TEXT NOT NULL)"),
-    ...printSchema(db), ...whatsappSchema(db)
+    ...printSchema(db), ...whatsappSchema(db), profileSchema(db)
   ]);
 }
 const CATEGORIES = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
@@ -73,7 +74,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=whatsapp1" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=identidade1" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -81,7 +82,10 @@ async function fetchHandler(request, env, ctx) {
   try {
     await initDb(env.DB);
     if (url.pathname.startsWith("/api/customer/")) return await accountRequest(request,env.DB,url,json,readJson);
-    if (url.pathname === "/api/loja" && request.method === "GET") return await whatsappPublic(env,json);
+    if (url.pathname === "/api/loja" && request.method === "GET") {
+      return whatsappPublic(env,json,await readProfile(env.DB));
+    }
+    if (url.pathname === "/api/loja/logo" && request.method === "GET") return readLogo(env.DB);
     if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, database: "connected" });
     if (url.pathname === "/api/menu" && request.method === "GET") return json(await readCatalog(env.DB));
     const photoRoute = url.pathname.match(/^\/api\/catalog-photo\/([a-z0-9-]+)$/i);
@@ -181,6 +185,10 @@ async function fetchHandler(request, env, ctx) {
     if (url.pathname.startsWith("/api/admin/")) {
       if (!await adminOk(request, env.DB)) return json({ error: "Sessão expirada. Entre novamente." }, 401);
       if (url.pathname === "/api/admin/whatsapp" && ["GET","PUT"].includes(request.method)) return await whatsappAdmin(request,env,json,readJson);
+      if (url.pathname === "/api/admin/store-profile") {
+        if (request.method === "GET") return json(await readProfile(env.DB));
+        if (request.method === "PUT") return saveProfile(request,env.DB,json,readJson);
+      }
       const printResponse = await adminPrint(request, env.DB, url.pathname, json, readJson);
       if (printResponse) return printResponse;
       if (url.pathname === "/api/admin/logout" && request.method === "POST") {

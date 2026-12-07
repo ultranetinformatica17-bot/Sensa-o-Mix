@@ -16,7 +16,7 @@
     return activeCustomer;
   }
   readCustomer().catch(() => {});
-  const storeSettings = api("/loja").then(response => response.ok ? response.json() : {}).catch(() => ({}));
+  const storeSettings = window.storeProfile || Promise.resolve({});
   storeSettings.then(({welcome}) => {
     const greeting = document.querySelector(".hero .eyebrow");
     if (greeting && welcome) greeting.textContent = welcome;

@@ -6,7 +6,9 @@
   <meta name="robots" content="noindex">
   <title>Painel da loja | Sensação Mix</title>
   <link rel="stylesheet" href="./painel.css">
-  <script src="./painel.js?v=whatsapp1" defer></script>
+  <link rel="stylesheet" href="./identidade.css?v=1">
+  <script defer src="./identidade.js?v=1"></script>
+  <script src="./painel.js?v=identidade1" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -29,6 +31,7 @@
         <button type="button" data-view="menu">Cardápio e estoque</button>
         <button type="button" data-view="printing">Impressão</button>
         <button type="button" data-view="whatsapp">WhatsApp</button>
+        <button type="button" data-view="settings">Configurações</button>
       </nav>
       <div class="sidebar-bottom">
         <a href="./">Ver site da loja ↗</a>
@@ -37,7 +40,7 @@
     </aside>
     <main class="workspace">
       <header class="page-heading">
-        <div><p class="eyebrow">Painel da Sensação Mix</p><h1 id="heading" tabindex="-1">Pedidos</h1></div>
+        <div><p class="eyebrow">Painel da loja <span data-store-name>Sensação Mix</span></p><h1 id="heading" tabindex="-1">Pedidos</h1></div>
         <button type="button" class="secondary" id="refresh">Atualizar</button>
       </header>
       <p id="status-message" class="status-message" role="status"></p>
@@ -104,14 +107,41 @@
           <details>
             <summary>Textos para cadastrar na Meta</summary>
             <p>Cadastre os modelos na categoria de utilidade, em português do Brasil, usando as variáveis na ordem abaixo.</p>
-            <p><b>Recebido.</b> Olá, {{1}}! Obrigado por pedir na Sensação Mix. Seu pedido {{2}} foi recebido. Itens do pedido: {{3}}. Total: {{4}}.</p>
-            <p><b>Em preparo.</b> Olá, {{1}}! A Sensação Mix já está preparando seu pedido {{2}}.</p>
-            <p><b>Saiu para entrega.</b> Olá, {{1}}! Seu pedido {{2}} da Sensação Mix saiu para entrega.</p>
+            <p><b>Recebido.</b> Olá, {{1}}! Obrigado por pedir na <span data-store-name>Sensação Mix</span>. Seu pedido {{2}} foi recebido. Itens do pedido: {{3}}. Total: {{4}}.</p>
+            <p><b>Em preparo.</b> Olá, {{1}}! A <span data-store-name>Sensação Mix</span> já está preparando seu pedido {{2}}.</p>
+            <p><b>Saiu para entrega.</b> Olá, {{1}}! Seu pedido {{2}} da <span data-store-name>Sensação Mix</span> saiu para entrega.</p>
           </details>
         </div>
         <div class="surface printer-card">
           <h2>Atividade recente</h2>
           <div id="whatsapp-activity"></div>
+        </div>
+      </section>
+      <section id="settings-view" aria-labelledby="heading" hidden>
+        <div class="surface printer-card">
+          <form id="store-settings">
+            <label>Nome da loja<input name="name" required maxlength="80" autocomplete="organization"></label>
+            <label>Endereço da loja<input name="address" required maxlength="180" autocomplete="street-address"></label>
+            <div class="two-cols">
+              <label>Bairro<input name="area" maxlength="80"></label>
+              <label>Cidade e estado<input name="city" required maxlength="100" placeholder="Cidade, UF"></label>
+            </div>
+            <label>WhatsApp de contato<input name="phone" required type="tel" maxlength="22" autocomplete="tel"></label>
+            <small>Este número aparece no cardápio. O remetente dos avisos automáticos é escolhido na Meta.</small>
+            <div class="two-cols">
+              <label>Link do Instagram<input name="instagram" type="url" maxlength="240"></label>
+              <label>Link do Facebook<input name="facebook" type="url" maxlength="240"></label>
+            </div>
+            <label>Logo da loja<input id="store-logo-input" type="file" accept="image/png,image/webp,image/jpeg"></label>
+            <img id="store-logo-preview" class="store-logo-preview" alt="Prévia do logo da loja">
+            <small>As cores são sugeridas ao enviar o logo e podem ser ajustadas abaixo.</small>
+            <div class="two-cols">
+              <label>Cor principal<input name="primary" type="color"></label>
+              <label>Cor de destaque<input name="accent" type="color"></label>
+            </div>
+            <button id="store-logo-reset" class="secondary" type="button">Usar logo e cores originais</button>
+            <button class="primary" type="submit">Salvar configurações</button>
+          </form>
         </div>
       </section>
     </main>
