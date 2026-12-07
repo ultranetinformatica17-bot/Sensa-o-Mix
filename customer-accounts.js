@@ -1,5 +1,7 @@
 const cookieName = "__Host-sm_customer";
+const deviceCookie = "__Host-sm_device";
 const sessionSeconds = 30 * 24 * 60 * 60;
+const deviceSeconds = 180 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 const hash = async value => hex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
@@ -15,6 +17,8 @@ async function initAccounts(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS customer_accounts(id TEXT PRIMARY KEY,phone TEXT UNIQUE NOT NULL,name TEXT NOT NULL,salt TEXT NOT NULL,verifier TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS customer_sessions(token_hash TEXT PRIMARY KEY,account_id TEXT NOT NULL,expires_at INTEGER NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions(expires_at)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS customer_devices(token_hash TEXT PRIMARY KEY,account_id TEXT NOT NULL,expires_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS customer_pairing(account_id TEXT PRIMARY KEY,token_hash TEXT NOT NULL,expires_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS customer_order_access(order_id TEXT PRIMARY KEY,account_id TEXT NOT NULL,created_at TEXT NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS customer_order_history ON customer_order_access(account_id,created_at DESC,order_id DESC)"),
     db.prepare("CREATE TABLE IF NOT EXISTS customer_auth_rate(key TEXT PRIMARY KEY,bucket INTEGER NOT NULL,attempts INTEGER NOT NULL)"),
@@ -22,8 +26,9 @@ async function initAccounts(db) {
   ]);
 }
 
-function cookieToken(request) {
-  return (request.headers.get("cookie") || "").match(/(?:^|;\s*)__Host-sm_customer=([0-9a-f]{64})(?:;|$)/)?.[1] || "";
+function cookieToken(request, name = cookieName) {
+  const value = (request.headers.get("cookie") || "").split(";").map(part => part.trim()).find(part => part.startsWith(name + "="))?.slice(name.length+1);
+  return /^[0-9a-f]{64}$/.test(value || "") ? value : "";
 }
 
 export async function signedInCustomer(request, db, initialized = false) {
@@ -35,9 +40,23 @@ export async function signedInCustomer(request, db, initialized = false) {
     .bind(await hash(token), Date.now()).first() || null;
 }
 
-function withCookie(response, token, seconds) {
-  response.headers.append("set-cookie", `${cookieName}=${token}; Max-Age=${seconds}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+function withCookie(response, token, seconds, name = cookieName) {
+  response.headers.append("set-cookie", `${name}=${token}; Max-Age=${seconds}; Path=/; Secure; HttpOnly; SameSite=Lax`);
   return response;
+}
+
+async function rememberDevice(request, db, accountId, response) {
+  const previous = cookieToken(request, deviceCookie);
+  const token = randomHex(32);
+  const now = Date.now();
+  const statements = [
+    db.prepare("DELETE FROM customer_devices WHERE expires_at<=?").bind(now),
+    db.prepare("INSERT INTO customer_devices(token_hash,account_id,expires_at) VALUES(?,?,?)")
+      .bind(await hash(token),accountId,now+deviceSeconds*1000)
+  ];
+  if (previous) statements.push(db.prepare("DELETE FROM customer_devices WHERE token_hash=?").bind(await hash(previous)));
+  await db.batch(statements);
+  return withCookie(response,token,deviceSeconds,deviceCookie);
 }
 
 async function createSession(request, db, customer, json) {
@@ -93,34 +112,71 @@ export async function accountRequest(request, db, url, json, readJson) {
   await initAccounts(db);
   if (route === "session" && request.method === "GET") {
     const customer = await signedInCustomer(request, db, true);
-    return json({customer:customer ? {name:customer.name,phone:customer.phone} : null});
+    if (!customer) return json({customer:null});
+    const address = await db.prepare(`SELECT o.address,o.reference FROM customer_order_access a JOIN orders o ON o.id=a.order_id
+      WHERE a.account_id=? AND o.fulfillment='delivery' AND o.status!='Cancelado'
+      ORDER BY a.created_at DESC LIMIT 1`).bind(customer.id).first();
+    return json({customer:{name:customer.name,phone:customer.phone,...address}});
   }
   if (route === "logout" && request.method === "POST") {
     const token = cookieToken(request);
+    const {forget} = await readJson(request,1000);
+    const device = cookieToken(request,deviceCookie);
     if (token) await db.prepare("DELETE FROM customer_sessions WHERE token_hash=?").bind(await hash(token)).run();
-    return withCookie(json({ok:true}), "", 0);
+    const response = withCookie(json({ok:true}), "", 0);
+    if (forget && device) {
+      await db.prepare("DELETE FROM customer_devices WHERE token_hash=?").bind(await hash(device)).run();
+      return withCookie(response,"",0,deviceCookie);
+    }
+    return response;
+  }
+  if (route === "pairing" && request.method === "POST") {
+    const customer = await signedInCustomer(request,db,true);
+    if (!customer) return json({error:"Entre na sua conta primeiro."},401);
+    const code = randomHex(12);
+    await db.prepare(`INSERT INTO customer_pairing(account_id,token_hash,expires_at) VALUES(?,?,?)
+      ON CONFLICT(account_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at`)
+      .bind(customer.id,await hash(code),Date.now()+10*60_000).run();
+    return json({code});
   }
   if ((route === "register" || route === "login") && request.method === "POST") {
     const input = await readJson(request, 4000);
-    const phone = normalizePhone(input.phone), proof = String(input.proof ?? "");
+    const phone = normalizePhone(input.phone), proof = String(input.proof ?? ""), code = String(input.code ?? "").trim().toLowerCase();
     const name = typeof input.name === "string" ? input.name.trim() : "";
-    if (!/^[1-9]\d{9,10}$/.test(phone) || !/^[a-f0-9]{64}$/.test(proof) ||
+    if (!/^[1-9]\d{9,10}$/.test(phone) ||
         (route === "register" && (name.length < 2 || name.length > 120))) {
       return json({error:"Confira os dados e o telefone com DDD."}, 400);
     }
     if (!await allowedAttempt(request, db, route, phone)) return json({error:"Muitas tentativas. Aguarde alguns minutos e tente novamente."}, 429);
     if (route === "register") {
       const customer = {id:crypto.randomUUID(),phone,name};
-      const salt = randomHex(16);
       const result = await db.prepare("INSERT OR IGNORE INTO customer_accounts(id,phone,name,salt,verifier) VALUES(?,?,?,?,?)")
-        .bind(customer.id,phone,name,salt,await verifier(proof,salt)).run();
+        .bind(customer.id,phone,name,"","").run();
       if (!result.meta.changes) return json({error:"Não foi possível criar a conta. Se você já se cadastrou, escolha Entrar."}, 409);
-      return createSession(request, db, customer, json);
+      return rememberDevice(request,db,customer.id,await createSession(request,db,customer,json));
     }
+    const device = cookieToken(request,deviceCookie);
+    const trusted = device && await db.prepare(`SELECT a.id,a.phone,a.name FROM customer_devices d JOIN customer_accounts a ON a.id=d.account_id
+      WHERE d.token_hash=? AND d.expires_at>? AND a.phone=?`).bind(await hash(device),Date.now(),phone).first();
+    if (trusted) return rememberDevice(request,db,trusted.id,await createSession(request,db,trusted,json));
     const customer = await db.prepare("SELECT id,phone,name,salt,verifier FROM customer_accounts WHERE phone=?").bind(phone).first();
-    const actual = await verifier(proof,customer?.salt || "00000000000000000000000000000000");
-    if (!customer || !sameValue(actual,customer.verifier)) return json({error:"Telefone ou senha incorretos."}, 401);
-    return createSession(request, db, customer, json);
+    if (customer && /^[a-f0-9]{24}$/.test(code)) {
+      const used = await db.prepare("DELETE FROM customer_pairing WHERE account_id=? AND token_hash=? AND expires_at>?")
+        .bind(customer.id,await hash(code),Date.now()).run();
+      if (used.meta.changes) return rememberDevice(request,db,customer.id,await createSession(request,db,customer,json));
+    }
+    if (/^[a-f0-9]{64}$/.test(proof)) {
+      const actual = await verifier(proof,customer?.salt || "00000000000000000000000000000000");
+      if (customer?.verifier && sameValue(actual,customer.verifier)) {
+        return rememberDevice(request,db,customer.id,await createSession(request,db,customer,json));
+      }
+    }
+    return json({error:"Para entrar neste aparelho, use um código gerado na sua conta em outro aparelho.",requiresDevice:true},401);
+  }
+  if (route === "remember" && request.method === "POST") {
+    const customer = await signedInCustomer(request,db,true);
+    if (!customer) return json({error:"Entre na sua conta primeiro."},401);
+    return rememberDevice(request,db,customer.id,json({ok:true}));
   }
   if (route === "orders" && request.method === "GET") {
     const customer = await signedInCustomer(request, db, true);

@@ -5,6 +5,7 @@ const money = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const dateTime = new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"});
 const returning = new URLSearchParams(location.search).get("voltar") === "pedido";
 let register = new URLSearchParams(location.search).get("cadastro") === "1";
+let needsDevice = false;
 let mode = "andamento";
 let page = 1;
 let revision = 0;
@@ -29,6 +30,10 @@ function showAuth(message = "") {
   id("loading").hidden = true;
   id("account").hidden = true;
   id("customer-orders").replaceChildren();
+  id("pair-code").textContent = "";
+  form.reset();
+  needsDevice = false;
+  configureForm();
   id("auth-error").textContent = message;
   form.hidden = false;
 }
@@ -45,9 +50,10 @@ function configureForm() {
   id("auth-title").textContent = register ? "Criar sua conta" : "Entrar na sua conta";
   id("name-field").hidden = !register;
   form.elements.name.required = register;
-  form.elements.password.minLength = register ? 10 : 1;
-  form.elements.password.autocomplete = register ? "new-password" : "current-password";
-  id("password-hint").hidden = !register;
+  id("device-info").textContent = register ? "Use seu próprio telefone. Este aparelho será lembrado para os próximos acessos." :
+    "No aparelho que você já usou, basta digitar o seu telefone.";
+  id("code-field").hidden = id("legacy").hidden = register || !needsDevice;
+  form.elements.password.disabled = register || !needsDevice || !id("legacy").open;
   id("submit-auth").textContent = register ? "Cadastrar" : "Entrar";
   id("toggle-auth").textContent = register ? "Já tenho conta" : "Criar minha conta";
 }
@@ -110,10 +116,14 @@ async function loadOrders(silent = false) {
 
 id("toggle-auth").onclick = () => {
   register = !register;
+  needsDevice = false;
+  id("legacy").open = false;
   configureForm();
   form.elements.password.value = "";
+  form.elements.code.value = "";
   id("auth-error").textContent = "";
 };
+id("legacy").ontoggle = configureForm;
 form.onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
@@ -129,12 +139,17 @@ form.onsubmit = async event => {
   submit.textContent = "Aguarde…";
   id("auth-error").textContent = "";
   try {
-    const proof = await deriveProof(form.elements.password.value,phone);
-    const {customer} = await api(register ? "register" : "login",{phone,proof,name:form.elements.name.value});
+    const password = form.elements.password.disabled ? "" : form.elements.password.value;
+    const proof = password ? await deriveProof(password,phone) : undefined;
+    const code = register ? undefined : form.elements.code.value;
+    const {customer} = await api(register ? "register" : "login",{phone,proof,code,name:form.elements.name.value});
     form.reset();
     if (returning) location.replace("./#finalizar");
     else showAccount(customer);
-  } catch (error) { id("auth-error").textContent = error.message; }
+  } catch (error) {
+    if (!register && error.status === 401) needsDevice = true;
+    id("auth-error").textContent = error.message;
+  }
   finally {
     busy = false;
     submit.disabled = id("toggle-auth").disabled = false;
@@ -153,13 +168,28 @@ document.querySelectorAll("[data-order-view]").forEach(button => {
 id("older-page").onclick = () => { page--; void loadOrders(); };
 id("newer-page").onclick = () => { page++; void loadOrders(); };
 id("refresh-account").onclick = () => loadOrders();
-id("logout-customer").onclick = async () => {
-  const button = id("logout-customer");
+id("pair-device").onclick = async () => {
+  const button = id("pair-device");
   button.disabled = true;
-  try { await api("logout",{}); showAuth("Você saiu da sua conta."); }
-  catch (error) { id("account-message").textContent = error.message; }
+  try {
+    const {code} = await api("pairing",{});
+    id("pair-code").textContent = code;
+  } catch (error) { id("pair-code").textContent = error.message; }
   finally { button.disabled = false; }
 };
+async function logout(button,forget) {
+  button.disabled = true;
+  try {
+    if (!forget) await api("remember",{});
+    await api("logout",{forget});
+    register = false;
+    showAuth("Você saiu da sua conta.");
+  }
+  catch (error) { id("account-message").textContent = error.message; }
+  finally { button.disabled = false; }
+}
+id("logout-customer").onclick = event => logout(event.currentTarget,false);
+id("forget-device").onclick = event => logout(event.currentTarget,true);
 setInterval(() => {
   if (!document.hidden && !id("account").hidden && mode === "andamento") void loadOrders(true);
 },15000);

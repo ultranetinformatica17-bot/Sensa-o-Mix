@@ -3,18 +3,38 @@
   [securestring]$PrinterToken
 )
 $ErrorActionPreference = "Stop"
-if(-not $PrinterToken){$PrinterToken = Read-Host "Informe o PRINTER_TOKEN do Cloudflare" -AsSecureString}
-if($PrinterToken.Length -eq 0){throw "O token precisa ser informado."}
-if(([uri]$ApiUrl).Scheme -ne "https"){throw "Use o endereco HTTPS do site."}
 $root = Join-Path $env:LOCALAPPDATA "SensacaoMixPrinter"
-New-Item -ItemType Directory -Force -Path $root | Out-Null
 $agentPath = Join-Path $root "agente.ps1"
 $configPath = Join-Path $root "config.json"
+$heartbeatPath = Join-Path $root "conexao.txt"
 $deviceId = [guid]::NewGuid().ToString()
 if(Test-Path -LiteralPath $configPath){
   $previous = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
   if($previous.deviceId){$deviceId = $previous.deviceId}
+  if(-not $PrinterToken -and $previous.protectedToken -and $previous.apiUrl -and $previous.apiUrl.TrimEnd('/') -eq $ApiUrl.TrimEnd('/')){
+    try {$PrinterToken = ConvertTo-SecureString $previous.protectedToken} catch {}
+  }
 }
+if(([uri]$ApiUrl).Scheme -ne "https"){throw "Use o endereco HTTPS do site."}
+$base = $ApiUrl.TrimEnd('/')
+for($validation=0; $validation -lt 2; $validation++){
+  if(-not $PrinterToken){$PrinterToken = Read-Host "Informe o PRINTER_TOKEN do Cloudflare" -AsSecureString}
+  if($PrinterToken.Length -eq 0){throw "O token precisa ser informado."}
+  $credential = New-Object System.Management.Automation.PSCredential("impressora", $PrinterToken)
+  $headers = @{Authorization = "Bearer " + $credential.GetNetworkCredential().Password}
+  try {
+    Invoke-RestMethod -Uri "$base/api/print/next" -Method Post -Headers $headers -ContentType "application/json" -Body '{}' -TimeoutSec 15 | Out-Null
+    break
+  } catch {
+    if(-not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 401){
+      throw "Nao consegui conectar ao site. Verifique a internet e tente novamente."
+    }
+    if($validation -eq 1){throw "Token recusado. Confira se usou o PRINTER_TOKEN e tente novamente."}
+    Write-Host "Token recusado. Informe o PRINTER_TOKEN atual, que e diferente da senha do painel." -ForegroundColor Yellow
+    $PrinterToken = $null
+  }
+}
+New-Item -ItemType Directory -Force -Path $root | Out-Null
 $agent = @'
 param([Parameter(Mandatory=$true)][string]$ConfigPath)
 $ErrorActionPreference = "Stop"
@@ -78,6 +98,18 @@ function Print-Order($order, $selection) {
   try {$document.Print()} finally {$font.Dispose(); $document.Dispose()}
 }
 $receipt = Join-Path $PSScriptRoot "resultado-pendente.json"
+$heartbeat = Join-Path $PSScriptRoot "conexao.txt"
+function Send-Receipt {
+  if(-not (Test-Path -LiteralPath $receipt)){return}
+  $stored = Get-Content -LiteralPath $receipt -Raw
+  try {
+    Invoke-RestMethod -Method Post -Uri "$base/api/print/result" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($stored)) -TimeoutSec 20 | Out-Null
+  } catch {
+    if(-not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 409){throw}
+    Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) Resultado ja encerrado pelo site. Confira a fila no painel."
+  }
+  Remove-Item -LiteralPath $receipt
+}
 $selection = $null
 $nextReport = [datetime]::MinValue
 while($true){
@@ -87,14 +119,11 @@ while($true){
       $selection = $null
       $state = Invoke-RestMethod -Method Post -Uri "$base/api/print/device" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($device | ConvertTo-Json -Compress))) -TimeoutSec 20
       $selection = $state.selection
+      Set-Content -LiteralPath $heartbeat -Value ([datetime]::UtcNow.ToString("o")) -Encoding UTF8
       $nextReport = [datetime]::UtcNow.AddSeconds(15)
     }
+    Send-Receipt
     if(-not $selection){Start-Sleep -Seconds 4; continue}
-    if(Test-Path -LiteralPath $receipt){
-      $stored = Get-Content -LiteralPath $receipt -Raw
-      Invoke-RestMethod -Method Post -Uri "$base/api/print/result" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($stored)) -TimeoutSec 20 | Out-Null
-      Remove-Item -LiteralPath $receipt
-    }
     $deviceBody = @{deviceId=$cfg.deviceId} | ConvertTo-Json -Compress
     $work = Invoke-RestMethod -Method Post -Uri "$base/api/print/next" -Headers $headers -ContentType "application/json" -Body $deviceBody -TimeoutSec 20
     if($work.job){
@@ -111,22 +140,36 @@ while($true){
         Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) $($job.id): $message"
       }
       $encoded = $outcome | ConvertTo-Json -Compress
-      Set-Content -LiteralPath $receipt -Value $encoded -Encoding UTF8
-      Invoke-RestMethod -Method Post -Uri "$base/api/print/result" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($encoded)) -TimeoutSec 20 | Out-Null
-      Remove-Item -LiteralPath $receipt
+      $temporaryReceipt = "$receipt.tmp"
+      Set-Content -LiteralPath $temporaryReceipt -Value $encoded -Encoding UTF8
+      Move-Item -LiteralPath $temporaryReceipt -Destination $receipt -Force
+      Send-Receipt
     }
   } catch { Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) API/impressora: $($_.Exception.Message)" }
   Start-Sleep -Seconds 4
 }
 '@
-Set-Content -LiteralPath $agentPath -Value $agent -Encoding UTF8
-[ordered]@{apiUrl=$ApiUrl.TrimEnd('/');protectedToken=($PrinterToken | ConvertFrom-SecureString);deviceId=$deviceId} | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 $taskName = "Sensacao Mix - Impressora de pedidos"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$agentPath+'" -ConfigPath "'+$configPath+'"')
 $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
-if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Stop-ScheduledTask -TaskName $taskName}
-Register-ScheduledTask -TaskName $taskName -User $account -Action $action -Trigger $trigger -Settings $settings -Description "Imprime os pedidos da Sensacao Mix na impressora selecionada no painel." -Force | Out-Null
+$logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $account
+$watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 2)
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Limited
+if((Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -eq "Running"){
+  Stop-ScheduledTask -TaskName $taskName
+}
+Set-Content -LiteralPath $agentPath -Value $agent -Encoding UTF8
+[ordered]@{apiUrl=$base;protectedToken=($PrinterToken | ConvertFrom-SecureString);deviceId=$deviceId} | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
+$startedAt = [datetime]::UtcNow
+Register-ScheduledTask -TaskName $taskName -Principal $principal -Action $action -Trigger @($logonTrigger,$watchdog) -Settings $settings -Description "Imprime os pedidos da Sensacao Mix mesmo com o navegador fechado." -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
-Write-Host "Agente iniciado. Abra o painel da loja e selecione a impressora."
+for($attempt=0; $attempt -lt 12; $attempt++){
+  Start-Sleep -Seconds 1
+  $heartbeat = Get-Item -LiteralPath $heartbeatPath -ErrorAction SilentlyContinue
+  if($heartbeat -and $heartbeat.LastWriteTimeUtc -ge $startedAt){
+    Write-Host "Conexao confirmada. O programa pode imprimir com o navegador fechado." -ForegroundColor Green
+    return
+  }
+}
+Write-Host "Tarefa instalada. Confira em Impressao no painel se o computador aparece online." -ForegroundColor Yellow

@@ -8,14 +8,11 @@
   });
   const money = value => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const safe = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const accountButton = document.getElementById("openAccount");
   let activeCustomer = null;
   async function readCustomer() {
     const response = await api("/customer/session");
     if (!response.ok) throw new Error("Não foi possível conferir sua conta. Tente novamente.");
     activeCustomer = (await response.json()).customer;
-    accountButton.textContent = activeCustomer ? "Meus pedidos" : "Entrar / Cadastrar";
-    accountButton.setAttribute("aria-label",accountButton.textContent);
     return activeCustomer;
   }
   readCustomer().catch(() => {});
@@ -62,6 +59,8 @@
     if (profile) {
       document.querySelector("#custPhone").value = profile.phone;
       document.querySelector("#custPhone").readOnly = true;
+      document.querySelector("#custAddress").value = profile.address || "";
+      document.querySelector("#reference").value = profile.reference || "";
     }
     if (notice) {
       notice.textContent = profile ? "Este pedido ficará no histórico da sua conta." : "Quer acompanhar este pedido em outro aparelho? ";
@@ -145,9 +144,11 @@
   };
 
   window.storeLogin = () => { location.href = "./painel.html"; };
-  accountButton.onclick = () => { location.assign("./conta.html"); };
   document.getElementById("checkoutBtn").onclick = () => window.checkout();
-  document.getElementById("trackOrder").onclick = () => window.trackExisting();
+  if (location.hash === "#acompanhar") {
+    history.replaceState(null,"",location.pathname + location.search);
+    window.trackExisting();
+  }
   if (location.hash === "#finalizar") {
     history.replaceState(null,"",location.pathname + location.search);
     refreshCatalog().then(() => window.checkout()).catch(error => window.toast(error.message));
