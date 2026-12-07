@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$ApiUrl = "https://sensa-o-mix.ultranetinformatica17.workers.dev",
   [securestring]$PrinterToken
 )
@@ -28,11 +28,11 @@ $log = Join-Path $PSScriptRoot "impressao.log"
 function Print-Order($order, $selection) {
   $lines = New-Object System.Collections.Generic.List[string]
   $lines.Add("SENSAÇÃO MIX")
-  $lines.Add("PEDIDO #$($order.id)")
+  if($order.id -eq "TESTE"){$lines.Add("TESTE DE IMPRESSAO")}else{$lines.Add("PEDIDO #$($order.id)")}
   $lines.Add((Get-Date $order.createdAt -Format "dd/MM/yyyy HH:mm"))
   $lines.Add("----------------------------------------")
   $lines.Add($order.customer.name)
-  $lines.Add("WhatsApp: $($order.customer.phone)")
+  if($order.customer.phone){$lines.Add("WhatsApp: $($order.customer.phone)")}
   $lines.Add($(if($order.fulfillment -eq "delivery"){"DELIVERY"}else{"RETIRADA"}))
   if($order.address){$lines.Add($order.address)}
   if($order.reference){$lines.Add("Ref.: $($order.reference)")}
@@ -77,24 +77,43 @@ function Print-Order($order, $selection) {
   })
   try {$document.Print()} finally {$font.Dispose(); $document.Dispose()}
 }
+$receipt = Join-Path $PSScriptRoot "resultado-pendente.json"
 $selection = $null
 $nextReport = [datetime]::MinValue
 while($true){
   try {
     if([datetime]::UtcNow -ge $nextReport){
-      $device = @{ id = $cfg.deviceId; label = $env:COMPUTERNAME; names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters) }
+      $device = @{ id = $cfg.deviceId; label = $env:COMPUTERNAME; names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters); version = 2 }
       $selection = $null
       $state = Invoke-RestMethod -Method Post -Uri "$base/api/print/device" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($device | ConvertTo-Json -Compress))) -TimeoutSec 20
       $selection = $state.selection
       $nextReport = [datetime]::UtcNow.AddSeconds(15)
     }
     if(-not $selection){Start-Sleep -Seconds 4; continue}
-    $orders=Invoke-RestMethod -Uri "$base/api/print/orders" -Headers $headers -TimeoutSec 20
-    foreach($order in $orders){
+    if(Test-Path -LiteralPath $receipt){
+      $stored = Get-Content -LiteralPath $receipt -Raw
+      Invoke-RestMethod -Method Post -Uri "$base/api/print/result" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($stored)) -TimeoutSec 20 | Out-Null
+      Remove-Item -LiteralPath $receipt
+    }
+    $deviceBody = @{deviceId=$cfg.deviceId} | ConvertTo-Json -Compress
+    $work = Invoke-RestMethod -Method Post -Uri "$base/api/print/next" -Headers $headers -ContentType "application/json" -Body $deviceBody -TimeoutSec 20
+    if($work.job){
+      $job = $work.job
+      $outcome = @{id=$job.id;claim=$job.claim;deviceId=$cfg.deviceId;state="sent"}
       try {
-        Print-Order $order $selection
-        Invoke-RestMethod -Method Post -Uri "$base/api/print/ack" -Headers $headers -ContentType "application/json" -Body (@{id=$order.id}|ConvertTo-Json) -TimeoutSec 20 | Out-Null
-      } catch { Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) Pedido $($order.id): $($_.Exception.Message)" }
+        for($copy=1; $copy -le [int]$job.copies; $copy++){
+          Print-Order $job.ticket $job.selection
+        }
+      } catch {
+        $outcome.state = "failed"
+        $message = $_.Exception.Message
+        $outcome.error = "Falha na via ${copy}. Confira as vias ja enviadas. " + $message.Substring(0,[Math]::Min(230,$message.Length))
+        Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) $($job.id): $message"
+      }
+      $encoded = $outcome | ConvertTo-Json -Compress
+      Set-Content -LiteralPath $receipt -Value $encoded -Encoding UTF8
+      Invoke-RestMethod -Method Post -Uri "$base/api/print/result" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($encoded)) -TimeoutSec 20 | Out-Null
+      Remove-Item -LiteralPath $receipt
     }
   } catch { Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) API/impressora: $($_.Exception.Message)" }
   Start-Sleep -Seconds 4
@@ -106,7 +125,8 @@ $taskName = "Sensacao Mix - Impressora de pedidos"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$agentPath+'" -ConfigPath "'+$configPath+'"')
 $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
 if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Stop-ScheduledTask -TaskName $taskName}
-Register-ScheduledTask -TaskName $taskName -User $account -Action $action -Trigger $trigger -Description "Imprime os pedidos da Sensacao Mix na impressora selecionada no painel." -Force | Out-Null
+Register-ScheduledTask -TaskName $taskName -User $account -Action $action -Trigger $trigger -Settings $settings -Description "Imprime os pedidos da Sensacao Mix na impressora selecionada no painel." -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
 Write-Host "Agente iniciado. Abra o painel da loja e selecione a impressora."

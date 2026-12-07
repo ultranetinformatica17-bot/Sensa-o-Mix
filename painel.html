@@ -72,6 +72,21 @@
           </form>
           <p class="printer-download"><a class="text-link" href="https://github.com/ultranetinformatica17-bot/Sensa-o-Mix/blob/main/instalar-impressao.ps1" target="_blank" rel="noopener">Baixar o agente para Windows ↗</a></p>
         </div>
+        <div class="surface printer-card">
+          <h2>Comanda e impressão automática</h2>
+          <form id="print-options">
+            <label class="check"><input id="print-enabled" type="checkbox"> Imprimir automaticamente os novos pedidos</label>
+            <label>Número de vias<select id="print-copies"><option value="1">1 via</option><option value="2">2 vias</option><option value="3">3 vias</option></select></label>
+            <button class="primary" type="submit">Salvar preferências</button>
+          </form>
+          <button class="secondary" type="button" id="print-test" disabled>Imprimir comanda de teste</button>
+          <small>O teste não cria uma venda. Confira se a comanda saiu na impressora da loja.</small>
+        </div>
+        <div class="surface printer-card">
+          <h2>Fila e atividade de impressão</h2>
+          <p id="print-unqueued"></p>
+          <div id="print-activity"></div>
+        </div>
       </section>
     </main>
   </div>

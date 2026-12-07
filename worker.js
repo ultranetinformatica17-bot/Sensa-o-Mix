@@ -1,4 +1,5 @@
 import { DEFAULT_PRODUCTS } from "./catalog-defaults.js";
+import { printSchema, adminPrint, agentPrint } from "./printing.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const CORS = {
   "access-control-allow-origin": "*",
@@ -27,7 +28,8 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS printer_devices(id TEXT PRIMARY KEY,label TEXT NOT NULL,names_json TEXT NOT NULL,seen_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,price_cents INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,stock INTEGER CHECK(stock IS NULL OR stock >= 0),icon TEXT NOT NULL DEFAULT '',tag TEXT NOT NULL DEFAULT '')"),
-    db.prepare("CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY,data_url TEXT NOT NULL,updated_at TEXT NOT NULL)")
+    db.prepare("CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY,data_url TEXT NOT NULL,updated_at TEXT NOT NULL)"),
+    ...printSchema(db)
   ]);
 }
 const CATEGORIES = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
@@ -162,6 +164,8 @@ async function fetchHandler(request, env) {
 
     if (url.pathname.startsWith("/api/admin/")) {
       if (!await adminOk(request, env.DB)) return json({ error: "Sessão expirada. Entre novamente." }, 401);
+      const printResponse = await adminPrint(request, env.DB, url.pathname, json, readJson);
+      if (printResponse) return printResponse;
       if (url.pathname === "/api/admin/logout" && request.method === "POST") {
         const token = request.headers.get("authorization").replace(/^Bearer\s+/i, "");
         await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
@@ -237,9 +241,10 @@ async function fetchHandler(request, env) {
         }
       }
       if (url.pathname === "/api/admin/orders" && request.method === "GET") {
-        const rows = await env.DB.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").all();
+        const rows = await env.DB.prepare(`SELECT o.*,(SELECT j.state FROM print_jobs j WHERE j.order_id=o.id
+          ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1) AS print_state FROM orders o ORDER BY o.created_at DESC LIMIT 200`).all();
         return json((rows.results || []).map(row => ({
-          id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at,
+          id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at, printState: row.print_state,
           customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,
           address: row.address, reference: row.reference, point: JSON.parse(row.point_json || "null"),
           payment: row.payment, note: row.note, items: JSON.parse(row.items_json)
@@ -248,7 +253,11 @@ async function fetchHandler(request, env) {
       if (url.pathname === "/api/admin/status" && request.method === "PATCH") {
         const input = await readJson(request, 5000);
         if (!ORDER_STATUSES.includes(input.status)) return json({ error: "Status inválido." }, 400);
-        const result = await env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(input.status, String(input.id || "")).run();
+        const id = String(input.id || "");
+        const update = env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(input.status, id);
+        const result = input.status === "Cancelado" ? (await env.DB.batch([
+          update, env.DB.prepare("UPDATE print_jobs SET state='cancelled' WHERE order_id=? AND state='waiting'").bind(id)
+        ]))[0] : await update.run();
         return json({ ok: result.meta.changes > 0 });
       }
       if (url.pathname === "/api/admin/photos" && request.method === "GET") {
@@ -274,23 +283,35 @@ async function fetchHandler(request, env) {
       const rows = await env.DB.prepare("SELECT product_id,data_url FROM product_photos").all();
       return json(Object.fromEntries((rows.results || []).map(row => [row.product_id, row.data_url])));
     }
+    if (url.pathname.startsWith("/api/print/")) {
+      if (!env.PRINTER_TOKEN || request.headers.get("authorization") !== "Bearer " + env.PRINTER_TOKEN) {
+        return json({error:"Impressora não autorizada."}, 401);
+      }
+      const printResponse = await agentPrint(request, env.DB, url.pathname, json, readJson);
+      if (printResponse) return printResponse;
+    }
     if (url.pathname === "/api/print/device" && request.method === "POST") {
       if (!env.PRINTER_TOKEN || request.headers.get("authorization") !== "Bearer " + env.PRINTER_TOKEN) {
         return json({ error: "Impressora não autorizada." }, 401);
       }
-      const { id, label, names } = await readJson(request, 32000);
+      const { id, label, names, version } = await readJson(request, 32000);
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !Array.isArray(names)) {
         return json({ error: "Dispositivo inválido." }, 400);
       }
       const printers = [...new Set(names.filter(name => typeof name === "string" && name.length > 0 && name.length <= 256))].slice(0, 80);
-      await env.DB.prepare("INSERT OR REPLACE INTO printer_devices(id,label,names_json,seen_at) VALUES(?,?,?,?)")
-        .bind(id, String(label || "Computador da loja").slice(0, 100), JSON.stringify(printers), Date.now()).run();
+      const now = Date.now();
+      const updates = [env.DB.prepare("INSERT OR REPLACE INTO printer_devices(id,label,names_json,seen_at) VALUES(?,?,?,?)")
+        .bind(id, String(label || "Computador da loja").slice(0, 100), JSON.stringify(printers), now)];
+      if (version === 2) updates.push(env.DB.prepare("INSERT OR REPLACE INTO print_agents(device_id,seen_at) VALUES(?,?)").bind(id, now));
+      await env.DB.batch(updates);
       const selection = await env.DB.prepare("SELECT printer_name,layout FROM printer_selection WHERE slot=1 AND device_id=?").bind(id).first();
       return json({ selection: selection && printers.includes(selection.printer_name) ? selection : null });
     }
     if (url.pathname === "/api/print/orders" && request.method === "GET") {
       if (!env.PRINTER_TOKEN || request.headers.get("authorization") !== "Bearer " + env.PRINTER_TOKEN) return json({ error: "Impressora não autorizada." }, 401);
-      const rows = await env.DB.prepare("SELECT * FROM orders WHERE printed_at IS NULL AND status!='Cancelado' ORDER BY created_at LIMIT 10").all();
+      const settings = await env.DB.prepare("SELECT enabled FROM print_options WHERE slot=1").first();
+      if (settings?.enabled === 0) return json([]);
+      const rows = await env.DB.prepare("SELECT * FROM orders WHERE printed_at IS NULL AND status!='Cancelado' AND NOT EXISTS (SELECT 1 FROM print_jobs WHERE order_id=orders.id) ORDER BY created_at LIMIT 10").all();
       return json((rows.results || []).map(row => ({
         id: row.id, createdAt: row.created_at, total: row.total_cents / 100,
         customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,

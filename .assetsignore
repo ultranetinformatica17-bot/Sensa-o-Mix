@@ -5,6 +5,7 @@
 wrangler.jsonc
 worker.js
 catalog-defaults.js
+printing.js
 instalar-impressao.ps1
 README.md
 .assetsignore

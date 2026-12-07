@@ -1,6 +1,10 @@
 const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
 const orderStatuses = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão" };
+const printLabels = {
+  waiting: "Aguardando", printing: "Enviando", sent: "Enviado ao Windows",
+  failed: "Falhou", review: "Conferir na loja", cancelled: "Cancelado"
+};
 const sessionKey = "sm-admin-token";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -78,7 +82,9 @@ async function refresh() {
       products = await request("catalog");
       renderProducts();
     } else if (current === "printing") {
-      renderPrinters(await request("printers"));
+      const [printers, state] = await Promise.all([request("printers"), request("print-settings")]);
+      renderPrinters(printers);
+      renderPrintState(state, true);
     } else {
       await refreshOrders();
     }
@@ -224,17 +230,19 @@ function renderOrders() {
     [orders.filter(order => order.status === "Saiu para entrega").length, "Em entrega"]
   ]);
   id("order-list").innerHTML = visible.map(order => {
+    const printState = order.printState || (order.printedAt ? "sent" : order.status === "Cancelado" ? "cancelled" : "waiting");
     const point = order.point;
     const map = point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
       ? `<a class="text-link" href="https://maps.google.com/?q=${point.lat},${point.lng}" target="_blank" rel="noopener">Ver ponto no mapa ↗</a>` : "";
     return `<article class="surface order-card">
       <header class="order-head"><div><h2>${escape(order.customer.name)}</h2><p class="order-meta">#${escape(order.id)} · ${dateTime.format(new Date(order.createdAt))}</p></div>
-      <div><strong>${currency.format(order.total)}</strong><div><span class="badge ${order.printedAt ? "available" : ""}">${order.printedAt ? "Enviado à impressora" : "Sem impressão"}</span></div></div></header>
+      <div><strong>${currency.format(order.total)}</strong><div><span class="badge ${printState === "sent" ? "available" : ""}">${printLabels[printState] || "Aguardando"}</span></div></div></header>
       <p>${escape(order.customer.phone)} · ${escape(order.payment)} · ${order.fulfillment === "pickup" ? "Retirada" : "Entrega"}</p>
       <p>${escape(order.address)}${order.reference ? " · " + escape(order.reference) : ""} ${map}</p>
       <ul>${order.items.map(item => `<li>${item.qty}× ${escape(item.name)}${item.options?.length ? " · " + escape(item.options.join(", ")) : ""}</li>`).join("")}</ul>
       ${order.note ? `<p><strong>Observação:</strong> ${escape(order.note)}</p>` : ""}
-      <footer class="order-footer"><label>Status do pedido<select data-order="${escape(order.id)}">${orderStatuses.map(value => `<option ${order.status === value ? "selected" : ""}>${value}</option>`).join("")}</select></label></footer>
+      <footer class="order-footer"><label>Status do pedido<select data-order="${escape(order.id)}">${orderStatuses.map(value => `<option ${order.status === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
+      <button type="button" class="secondary" data-print-order="${escape(order.id)}" ${order.status === "Cancelado" || printState === "printing" ? "disabled" : ""}>${order.printedAt ? "Reimprimir" : "Imprimir pedido"}</button></footer>
     </article>`;
   }).join("") || '<p class="empty">Nenhum pedido encontrado.</p>';
 }
@@ -251,6 +259,29 @@ function renderPrinters({ devices, selection }) {
   id("printer-status").textContent = selectedIndex >= 0 ? "Impressora selecionada: " + selection.printer_name :
     printerChoices.length ? "Escolha a impressora que vai receber os novos pedidos." :
     "Nenhuma impressora online. Inicie o agente no computador da loja e clique em Atualizar.";
+}
+
+function renderPrintState(state, updateOptions = false) {
+  if (updateOptions) {
+    id("print-enabled").checked = state.enabled;
+    id("print-copies").value = String(state.copies);
+  }
+  const device = state.device;
+  if (device) {
+    const report = device.seenAt ? " Último contato: " + dateTime.format(new Date(device.seenAt)) + "." : "";
+    id("printer-status").textContent = device.printer + " · " + (device.name || "Computador da loja") +
+      (device.online ? (device.queueReady ? " online." : " online. Atualize o agente para usar a nova fila.") : " offline ou impressora indisponível.") + report;
+  }
+  id("print-test").disabled = !device?.queueReady || state.queue.some(job => job.kind === "test" && ["waiting","printing"].includes(job.state));
+  id("print-unqueued").textContent = state.unqueued
+    ? state.unqueued + (state.unqueued === 1 ? " pedido aguardando o agente." : " pedidos aguardando o agente.")
+    : "Nenhum pedido novo aguardando o agente.";
+  id("print-activity").innerHTML = state.queue.map(job => `<article class="print-job">
+    <div class="print-job-heading"><strong>${escape(job.label)} ${job.order_id ? "#" + escape(job.order_id) : ""}</strong>
+    <span class="badge ${job.state === "sent" ? "available" : ""}">${printLabels[job.state] || "Aguardando"}</span></div>
+    <small>${dateTime.format(new Date(job.created_at))}</small>
+    ${job.error ? `<small>${escape(job.error)}</small>` : ""}
+    </article>`).join("") || "<small>O histórico de comandos aparece aqui.</small>";
 }
 
 categories.forEach(category => {
@@ -313,6 +344,21 @@ id("order-list").onchange = async event => {
   } catch (error) { select.value = order.status; notify(error.message, true); }
   finally { select.disabled = false; }
 };
+id("order-list").onclick = async event => {
+  const button = event.target.closest("[data-print-order]");
+  if (!button) return;
+  const order = orders.find(candidate => candidate.id === button.dataset.printOrder);
+  if (!order) return;
+  if ((order.printedAt || ["failed","review"].includes(order.printState)) &&
+    !window.confirm("Confira as vias que já saíram na impressora. Enviar mais uma impressão deste pedido?")) return;
+  button.disabled = true;
+  try {
+    await request("print-requests", {method:"POST", body:{kind:"reprint",orderId:order.id}});
+    notify("Pedido enviado para a fila. Acompanhe na aba Impressão.");
+    await refreshOrders();
+  } catch (error) { notify(error.message, true); }
+  finally { button.disabled = false; }
+};
 id("printer-form").onsubmit = async event => {
   event.preventDefault();
   const choice = printerChoices[Number(id("printer").value)];
@@ -321,10 +367,29 @@ id("printer-form").onsubmit = async event => {
   button.disabled = true;
   try {
     await request("printers", { method: "PUT", body: { deviceId: choice.id, printerName: choice.name, layout: id("paper").value } });
-    id("printer-status").textContent = "Impressora selecionada: " + choice.name;
+    renderPrintState(await request("print-settings"));
     notify("Impressora salva.");
   } catch (error) { notify(error.message, true); }
   finally { button.disabled = false; }
+};
+id("print-options").onsubmit = async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await request("print-settings", {method:"PUT", body:{enabled:id("print-enabled").checked,copies:Number(id("print-copies").value)}});
+    notify("Preferências de impressão salvas.");
+  } catch (error) { notify(error.message, true); }
+  finally { button.disabled = false; }
+};
+id("print-test").onclick = async () => {
+  const button = id("print-test");
+  button.disabled = true;
+  try {
+    await request("print-requests", {method:"POST", body:{kind:"test"}});
+    notify("Teste na fila. Confira a comanda no computador da loja.");
+    renderPrintState(await request("print-settings"));
+  } catch (error) { button.disabled = false; notify(error.message, true); }
 };
 id("login-form").onsubmit = async event => {
   event.preventDefault();
@@ -344,6 +409,9 @@ id("logout").onclick = async () => {
   finally { showLogin(); }
 };
 setInterval(() => {
+  if (view === "printing" && !document.hidden && !id("dashboard").hidden) {
+    request("print-settings").then(state => { if (view === "printing") renderPrintState(state); }).catch(() => {});
+  }
   if (view === "orders" && !document.hidden && !id("dashboard").hidden &&
       !id("order-list").contains(document.activeElement) && !id("order-list").querySelector(":disabled")) {
     refreshOrders().catch(() => {});

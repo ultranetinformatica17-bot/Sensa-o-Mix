@@ -19,9 +19,12 @@ Não coloque os segredos no repositório, em arquivos do site ou no código do n
 1. Instale o driver da impressora no Windows do computador da loja. Confirme que ela imprime uma página de teste do Windows.
 2. Execute `instalar-impressao.ps1` na conta do Windows que ficará aberta na loja. Digite o valor de `PRINTER_TOKEN` quando o instalador pedir. O agente inicia com essa conta e consulta a fila pela internet.
 3. Entre no painel da loja. Em **Impressão automática**, escolha a impressora e o papel. Use **Bobina térmica 80 mm** para a POS 80 ou **Padrão da impressora** para A4 e outros formatos configurados no driver.
-4. Salve a escolha e faça um pedido de teste. Confira o papel, o tamanho, a acentuação e o corte. Mantenha o computador, o agente e a impressora em funcionamento durante o atendimento.
+4. Salve a escolha, pause a impressão automática e clique em **Imprimir comanda de teste**. O teste aparece na fila de impressão, sem cadastrar uma venda. Confira o papel, a acentuação e o corte.
+5. Ative a impressão automática, deixe **1 via** e confira um pedido de ponta a ponta. O status **Enviado ao Windows** confirma a entrega ao sistema de impressão. Confira também se a comanda saiu no papel.
 
 Os pedidos ficam na fila enquanto a impressora selecionada estiver indisponível. O computador da loja aparece no painel quando o agente está online.
+
+Se o painel indicar falha ou pedir conferência, verifique se alguma via saiu e use **Imprimir pedido** ou **Reimprimir**. A fila conserva a tentativa anterior para consulta. Se já houver uma versão antiga do agente nesse computador, execute novamente o instalador atualizado antes de usar o teste e o histórico.
 
 ## Limites deste primeiro fluxo
 
