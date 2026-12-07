@@ -1,22 +1,31 @@
 param(
-  [Parameter(Mandatory=$true)][string]$ApiUrl,
-  [Parameter(Mandatory=$true)][string]$PrinterToken,
-  [string]$PrinterName = ""
+  [string]$ApiUrl = "https://sensa-o-mix.ultranetinformatica17.workers.dev",
+  [securestring]$PrinterToken
 )
 $ErrorActionPreference = "Stop"
+if(-not $PrinterToken){$PrinterToken = Read-Host "Informe o PRINTER_TOKEN do Cloudflare" -AsSecureString}
+if($PrinterToken.Length -eq 0){throw "O token precisa ser informado."}
+if(([uri]$ApiUrl).Scheme -ne "https"){throw "Use o endereco HTTPS do site."}
 $root = Join-Path $env:LOCALAPPDATA "SensacaoMixPrinter"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $agentPath = Join-Path $root "agente.ps1"
 $configPath = Join-Path $root "config.json"
+$deviceId = [guid]::NewGuid().ToString()
+if(Test-Path -LiteralPath $configPath){
+  $previous = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+  if($previous.deviceId){$deviceId = $previous.deviceId}
+}
 $agent = @'
 param([Parameter(Mandatory=$true)][string]$ConfigPath)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 $cfg = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
 $base = $cfg.apiUrl.TrimEnd("/")
-$headers = @{ Authorization = "Bearer $($cfg.printerToken)" }
+$secureToken = ConvertTo-SecureString $cfg.protectedToken
+$credential = New-Object System.Management.Automation.PSCredential("impressora", $secureToken)
+$headers = @{ Authorization = "Bearer $($credential.GetNetworkCredential().Password)" }
 $log = Join-Path $PSScriptRoot "impressao.log"
-function Print-Order($order) {
+function Print-Order($order, $selection) {
   $lines = New-Object System.Collections.Generic.List[string]
   $lines.Add("SENSAÇÃO MIX")
   $lines.Add("PEDIDO #$($order.id)")
@@ -39,32 +48,51 @@ function Print-Order($order) {
   $lines.Add("----------------------------------------")
   $lines.Add("Obrigado pela preferência!")
   $document = New-Object System.Drawing.Printing.PrintDocument
-  if($cfg.printerName){$document.PrinterSettings.PrinterName=$cfg.printerName}
+  $document.PrinterSettings.PrinterName=$selection.printer_name
   if(-not $document.PrinterSettings.IsValid){throw "Impressora não encontrada: $($document.PrinterSettings.PrinterName)"}
-  $document.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(8,8,8,8)
-  $document.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("Bobina 80 mm",315,1200)
+  $document.DocumentName = "Sensacao Mix - pedido $($order.id)"
+  $document.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+  if($selection.layout -eq "thermal80"){
+    $document.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(12,12,12,12)
+    $paper = $document.PrinterSettings.PaperSizes | Where-Object { [Math]::Abs($_.Width - 315) -le 12 } | Select-Object -First 1
+    if($paper){$document.DefaultPageSettings.PaperSize = $paper}
+    else {$document.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("Bobina 80 mm",315,1200)}
+  }
+  $cursor = @{line = 0}
+  $font = New-Object System.Drawing.Font("Consolas",9)
   $document.add_PrintPage({
     param($sender,$event)
-    $font=New-Object System.Drawing.Font("Consolas",9)
-    $bold=New-Object System.Drawing.Font("Consolas",11,[System.Drawing.FontStyle]::Bold)
-    $y=[single]4
-    foreach($line in $lines){
-      $useFont=$font
-      if($line -eq "SENSAÇÃO MIX" -or $line -like "TOTAL:*"){$useFont=$bold}
-      $rect=New-Object System.Drawing.RectangleF(3,$y,$event.MarginBounds.Width,80)
-      $event.Graphics.DrawString([string]$line,$useFont,[System.Drawing.Brushes]::Black,$rect)
-      $y += [Math]::Ceiling($useFont.GetHeight($event.Graphics))+3
+    $bounds = $event.MarginBounds
+    $y = $bounds.Top
+    while($cursor.line -lt $lines.Count){
+      $line = $lines[$cursor.line]
+      $height = [Math]::Ceiling($event.Graphics.MeasureString($line,$font,$bounds.Width).Height) + 3
+      if($y + $height -gt $bounds.Bottom -and $y -gt $bounds.Top){break}
+      $rect = New-Object System.Drawing.RectangleF($bounds.Left,$y,$bounds.Width,$height)
+      $event.Graphics.DrawString($line,$font,[System.Drawing.Brushes]::Black,$rect)
+      $y += $height
+      $cursor.line++
     }
-    $event.HasMorePages=$false
+    $event.HasMorePages = $cursor.line -lt $lines.Count
   })
-  $document.Print()
+  try {$document.Print()} finally {$font.Dispose(); $document.Dispose()}
 }
+$selection = $null
+$nextReport = [datetime]::MinValue
 while($true){
   try {
+    if([datetime]::UtcNow -ge $nextReport){
+      $device = @{ id = $cfg.deviceId; label = $env:COMPUTERNAME; names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters) }
+      $selection = $null
+      $state = Invoke-RestMethod -Method Post -Uri "$base/api/print/device" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($device | ConvertTo-Json -Compress))) -TimeoutSec 20
+      $selection = $state.selection
+      $nextReport = [datetime]::UtcNow.AddSeconds(15)
+    }
+    if(-not $selection){Start-Sleep -Seconds 4; continue}
     $orders=Invoke-RestMethod -Uri "$base/api/print/orders" -Headers $headers -TimeoutSec 20
     foreach($order in $orders){
       try {
-        Print-Order $order
+        Print-Order $order $selection
         Invoke-RestMethod -Method Post -Uri "$base/api/print/ack" -Headers $headers -ContentType "application/json" -Body (@{id=$order.id}|ConvertTo-Json) -TimeoutSec 20 | Out-Null
       } catch { Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) Pedido $($order.id): $($_.Exception.Message)" }
     }
@@ -73,10 +101,12 @@ while($true){
 }
 '@
 Set-Content -LiteralPath $agentPath -Value $agent -Encoding UTF8
-[ordered]@{apiUrl=$ApiUrl.TrimEnd('/');printerToken=$PrinterToken;printerName=$PrinterName} | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
+[ordered]@{apiUrl=$ApiUrl.TrimEnd('/');protectedToken=($PrinterToken | ConvertFrom-SecureString);deviceId=$deviceId} | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 $taskName = "Sensacao Mix - Impressora de pedidos"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$agentPath+'" -ConfigPath "'+$configPath+'"')
-$trigger = New-ScheduledTaskTrigger -AtLogOn
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Description "Imprime os pedidos da Sensação Mix na impressora padrão POS 80." -Force | Out-Null
+$account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
+if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Stop-ScheduledTask -TaskName $taskName}
+Register-ScheduledTask -TaskName $taskName -User $account -Action $action -Trigger $trigger -Description "Imprime os pedidos da Sensacao Mix na impressora selecionada no painel." -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
-Write-Host "Agente iniciado. Impressora: $(if($PrinterName){$PrinterName}else{'padrão do Windows'})."
+Write-Host "Agente iniciado. Abra o painel da loja e selecione a impressora."

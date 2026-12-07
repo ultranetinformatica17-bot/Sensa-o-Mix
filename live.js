@@ -1,4 +1,5 @@
 (() => {
+  document.querySelector(".demo-label")?.remove();
   const api = path => fetch("/api" + path, { headers: { "content-type": "application/json" } });
   const post = (path, value, token) => fetch("/api" + path, {
     method: "POST",
@@ -30,7 +31,7 @@
     const customer = { name: String(form.get("custName") || "").trim(), phone: String(form.get("custPhone") || "").trim() };
     const payload = {
       customer, fulfillment: form.get("fulfillment"), address: form.get("custAddress") || "",
-      reference: form.get("reference") || "", point: window.pickedPoint || null,
+      reference: form.get("reference") || "", point: window.getPickedPoint ? window.getPickedPoint() : null,
       payment: form.get("payment"), note: form.get("orderNote") || "", items: cart
     };
     const button = document.querySelector('#checkoutForm button[type="submit"]');
@@ -102,9 +103,59 @@
     const productOptions = products.map(p => '<option value="' + safe(p.id) + '">' + safe(p.name) + '</option>').join("");
     window.openModal("Painel da loja", '<div class="modal-body"><div class="notice">Pedidos sincronizados com Cloudflare D1.</div><div style="display:flex;justify-content:space-between;align-items:center"><h3>Pedidos (' + orders.length + ')</h3><button class="text-button" onclick="window.openLiveAdmin()">Atualizar</button></div>' + orderHtml +
       '<section class="photo-manager"><h3>Fotos do cardápio</h3><label for="livePhotoProduct">Produto</label><select id="livePhotoProduct">' + productOptions + '</select><div class="photo-tools"><div class="photo-preview" id="livePhotoPreview"><span>📷</span></div><div class="photo-actions"><input id="livePhotoInput" type="file" accept="image/*"><button class="full-btn" id="livePhotoSave" disabled>Salvar foto</button><button class="text-button" id="livePhotoRemove">Remover foto</button></div></div></section><button class="text-button" onclick="sessionStorage.removeItem(\'sm-admin-token\');closeModal()">Sair do painel</button></div>');
+    const printerSection = document.createElement("section");
+    printerSection.className = "photo-manager";
+    printerSection.innerHTML = '<h3>Impressão automática</h3><div id="livePrinters" aria-live="polite">Buscando impressoras…</div>';
+    document.querySelector("#livePhotoProduct").closest("section").before(printerSection);
+    void loadPrinters(printerSection.querySelector("#livePrinters"));
     window.initLivePhotos();
-    setTimeout(() => { if (document.querySelector("#modalBackdrop.open")) window.openLiveAdmin(); }, 10000);
+    setTimeout(() => {
+      if (printerSection.isConnected && document.querySelector("#modalBackdrop.open") && !printerSection.contains(document.activeElement)) {
+        window.openLiveAdmin();
+      }
+    }, 10000);
   };
+  async function loadPrinters(container) {
+    const headers = { authorization: "Bearer " + token() };
+    try {
+      const response = await fetch("/api/admin/printers", { headers });
+      if (!response.ok) throw new Error("Não foi possível carregar as impressoras.");
+      const { devices, selection } = await response.json();
+      const choices = devices.flatMap(device => device.names.map(name => ({ id: device.id, label: device.label, name })));
+      if (!choices.length) {
+        container.textContent = "Nenhuma impressora disponível. Abra o agente de impressão no computador da loja e atualize o painel.";
+        return;
+      }
+      container.innerHTML = '<div class="field"><label for="livePrinter">Impressora</label><select id="livePrinter"><option value="">Escolher impressora</option></select></div><div class="field"><label for="livePrinterPaper">Papel</label><select id="livePrinterPaper"><option value="thermal80">Bobina térmica 80 mm</option><option value="driver">Padrão da impressora (ex.: A4)</option></select></div><button class="full-btn" type="button">Salvar impressora</button>';
+      const printer = container.querySelector("#livePrinter");
+      const paper = container.querySelector("#livePrinterPaper");
+      const save = container.querySelector("button");
+      choices.forEach((choice, index) => {
+        const option = new Option(choice.name + " · " + choice.label, String(index));
+        printer.add(option);
+        if (selection?.device_id === choice.id && selection.printer_name === choice.name) printer.value = String(index);
+      });
+      paper.value = selection?.layout || "driver";
+      save.onclick = async () => {
+        if (printer.value === "") return window.toast("Escolha a impressora.");
+        const choice = choices[Number(printer.value)];
+        save.disabled = true;
+        try {
+          const result = await fetch("/api/admin/printers", {
+            method: "PUT",
+            headers: { ...headers, "content-type": "application/json" },
+            body: JSON.stringify({ deviceId: choice.id, printerName: choice.name, layout: paper.value })
+          });
+          const data = await result.json();
+          if (!result.ok) throw new Error(data.error || "Não foi possível salvar a impressora.");
+          window.toast("Impressora selecionada.");
+        } catch (error) { window.toast(error.message); }
+        finally { save.disabled = false; }
+      };
+    } catch (error) {
+      container.textContent = error.message;
+    }
+  }
   window.setLiveStatus = async (id, status) => {
     const response = await fetch("/api/admin/status", {
       method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer " + token() },
