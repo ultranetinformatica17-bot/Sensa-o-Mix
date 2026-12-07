@@ -1,0 +1,16 @@
+SENSAÇÃO MIX — PRÉVIA DO SITE
+
+Abra index.html em um navegador para ver a prévia.
+
+O que já aparece nesta versão:
+- identidade visual inspirada nas artes enviadas;
+- cardápio de açaí, adicionais, hot dogs, milk-shakes, bebidas e combos;
+- busca, categorias, sacola e finalização demonstrativa;
+- seleção de endereço com campo de referência e espaço para mapa;
+- demonstração local do histórico e dos status do pedido;
+- login demonstrativo de administrador e painel para carregar/remover fotos dos produtos pelo computador.
+
+IMPORTANTE
+Esta prévia não recebe pedidos reais. Os dados e pedidos ficam apenas no navegador usado para abrir o arquivo. O login demonstrativo é: admin@sensacaomix.demo / MixDemo2026!. No painel, escolha um produto, selecione a foto no computador e salve. As fotos ficam apenas no navegador desta prévia. O acesso protegido real da loja, a conta dos consumidores, o Cloudflare D1, a validação da área de entrega e a impressão automática na POS 80 ainda precisam ser conectados antes de compartilhar o link com clientes.
+
+O cardápio foi transcrito das imagens enviadas. O preço do sorvete self-service não aparece nas artes e, por isso, a prévia orienta confirmar o valor no atendimento.
