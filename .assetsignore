@@ -1,0 +1,9 @@
+.git
+.git/**
+.wrangler
+.wrangler/**
+wrangler.jsonc
+worker.js
+instalar-impressao.ps1
+README.md
+.assetsignore
