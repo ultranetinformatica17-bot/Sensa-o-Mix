@@ -6,6 +6,7 @@ wrangler.jsonc
 worker.js
 catalog-defaults.js
 printing.js
+whatsapp.js
 customer-accounts.js
 instalar-impressao.ps1
 README.md

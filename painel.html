@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Painel da loja | Sensação Mix</title>
   <link rel="stylesheet" href="./painel.css">
-  <script src="./painel.js" defer></script>
+  <script src="./painel.js?v=whatsapp1" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -28,6 +28,7 @@
         <button type="button" data-view="orders">Pedidos</button>
         <button type="button" data-view="menu">Cardápio e estoque</button>
         <button type="button" data-view="printing">Impressão</button>
+        <button type="button" data-view="whatsapp">WhatsApp</button>
       </nav>
       <div class="sidebar-bottom">
         <a href="./">Ver site da loja ↗</a>
@@ -86,6 +87,31 @@
           <h2>Fila e atividade de impressão</h2>
           <p id="print-unqueued"></p>
           <div id="print-activity"></div>
+        </div>
+      </section>
+      <section id="whatsapp-view" aria-labelledby="heading" hidden>
+        <div class="surface printer-card">
+          <h2>Mensagens do pedido</h2>
+          <p id="whatsapp-connection" role="status"></p>
+          <form id="whatsapp-options">
+            <label class="check"><input name="enabled" type="checkbox"> Enviar avisos automáticos pelo WhatsApp</label>
+            <label>Frase de boas-vindas no cardápio<input name="welcome" maxlength="120" required></label>
+            <label>Modelo da Meta para pedido recebido<input name="received" pattern="[a-z0-9_]+" maxlength="100" required></label>
+            <label>Modelo da Meta para pedido em preparo<input name="preparing" pattern="[a-z0-9_]+" maxlength="100" required></label>
+            <label>Modelo da Meta para pedido saiu para entrega<input name="outgoing" pattern="[a-z0-9_]+" maxlength="100" required></label>
+            <button class="primary" type="submit">Salvar WhatsApp</button>
+          </form>
+          <details>
+            <summary>Textos para cadastrar na Meta</summary>
+            <p>Cadastre os modelos na categoria de utilidade, em português do Brasil, usando as variáveis na ordem abaixo.</p>
+            <p><b>Recebido.</b> Olá, {{1}}! Obrigado por pedir na Sensação Mix. Seu pedido {{2}} foi recebido. Itens do pedido: {{3}}. Total: {{4}}.</p>
+            <p><b>Em preparo.</b> Olá, {{1}}! A Sensação Mix já está preparando seu pedido {{2}}.</p>
+            <p><b>Saiu para entrega.</b> Olá, {{1}}! Seu pedido {{2}} da Sensação Mix saiu para entrega.</p>
+          </details>
+        </div>
+        <div class="surface printer-card">
+          <h2>Atividade recente</h2>
+          <div id="whatsapp-activity"></div>
         </div>
       </section>
     </main>

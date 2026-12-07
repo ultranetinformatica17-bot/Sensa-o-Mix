@@ -1,6 +1,6 @@
 const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
 const orderStatuses = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
-const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão" };
+const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp" };
 const printLabels = {
   waiting: "Aguardando", printing: "Enviando", sent: "Enviado ao Windows",
   failed: "Falhou", review: "Conferir na loja", cancelled: "Cancelado"
@@ -85,6 +85,8 @@ async function refresh() {
       const [printers, state] = await Promise.all([request("printers"), request("print-settings")]);
       renderPrinters(printers);
       renderPrintState(state, true);
+    } else if (current === "whatsapp") {
+      renderWhatsApp(await request("whatsapp"));
     } else {
       await refreshOrders();
     }
@@ -92,6 +94,37 @@ async function refresh() {
     if (current === view) notify(error.message, true);
   }
 }
+
+function renderWhatsApp({config,connected,activity}) {
+  const fields = id("whatsapp-options").elements;
+  fields.enabled.disabled = !connected;
+  fields.enabled.checked = connected && config.enabled;
+  for (const key of ["welcome","received","preparing","outgoing"]) fields[key].value = config[key];
+  id("whatsapp-connection").textContent = connected
+    ? "Credenciais cadastradas. Ative os envios após a aprovação dos três modelos na Meta."
+    : "Conexão pendente. Configure WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID no Cloudflare.";
+  const stages = {received:"Recebido",preparing:"Em preparo",outgoing:"Saiu para entrega"};
+  const states = {pending:"Aguardando",sending:"Enviando",accepted:"Aceito pela Meta",failed:"Falhou",review:"Conferir envio",skipped:"Ignorado"};
+  id("whatsapp-activity").innerHTML = activity.length ? activity.map(entry => `<article class="print-job">
+    <div class="print-job-heading"><strong>${escape(stages[entry.stage])} • #${escape(entry.order_id)}</strong>
+    <span class="badge">${escape(states[entry.state])}</span></div>
+    <p>${dateTime.format(entry.created_at)}${entry.detail ? " • " + escape(entry.detail) : ""}</p>
+    </article>`).join("") : "<p>Nenhum aviso enviado até agora.</p>";
+}
+
+id("whatsapp-options").onsubmit = async event => {
+  event.preventDefault();
+  const fields = event.currentTarget.elements;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await request("whatsapp",{method:"PUT",body:{enabled:fields.enabled.checked,welcome:fields.welcome.value,
+      received:fields.received.value,preparing:fields.preparing.value,outgoing:fields.outgoing.value}});
+    renderWhatsApp(await request("whatsapp"));
+    notify("Configurações do WhatsApp salvas.");
+  } catch (error) { notify(error.message,true); }
+  finally { button.disabled = false; }
+};
 
 function renderStats(element, stats) {
   element.innerHTML = stats.map(([value, label]) => '<div class="stat"><strong>' + value +

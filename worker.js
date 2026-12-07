@@ -1,6 +1,7 @@
 import { DEFAULT_PRODUCTS } from "./catalog-defaults.js";
 import { printSchema, adminPrint, agentPrint } from "./printing.js";
 import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
+import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const CORS = {
   "access-control-allow-origin": "*",
@@ -26,7 +27,7 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,price_cents INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,stock INTEGER CHECK(stock IS NULL OR stock >= 0),icon TEXT NOT NULL DEFAULT '',tag TEXT NOT NULL DEFAULT '')"),
     db.prepare("CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY,data_url TEXT NOT NULL,updated_at TEXT NOT NULL)"),
-    ...printSchema(db)
+    ...printSchema(db), ...whatsappSchema(db)
   ]);
 }
 const CATEGORIES = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
@@ -61,13 +62,18 @@ async function adminOk(request, db) {
   const row = await db.prepare("SELECT expires_at FROM sessions WHERE token_hash=?").bind(await sha256(token)).first();
   return !!row && row.expires_at > new Date().toISOString();
 }
-async function fetchHandler(request, env) {
+function notifyOnWhatsApp(env, ctx) {
+  if (env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
+    ctx?.waitUntil(deliverWhatsApp(env).catch(() => console.error("Falha ao processar a fila do WhatsApp.")));
+  }
+}
+async function fetchHandler(request, env, ctx) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=conta2" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=whatsapp1" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -75,6 +81,7 @@ async function fetchHandler(request, env) {
   try {
     await initDb(env.DB);
     if (url.pathname.startsWith("/api/customer/")) return await accountRequest(request,env.DB,url,json,readJson);
+    if (url.pathname === "/api/loja" && request.method === "GET") return await whatsappPublic(env,json);
     if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true, database: "connected" });
     if (url.pathname === "/api/menu" && request.method === "GET") return json(await readCatalog(env.DB));
     const photoRoute = url.pathname.match(/^\/api\/catalog-photo\/([a-z0-9-]+)$/i);
@@ -142,12 +149,17 @@ async function fetchHandler(request, env) {
           env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now),
           env.DB.prepare("INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
             .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now),
-          ...(account ? [env.DB.prepare("INSERT INTO customer_order_access(order_id,account_id,created_at) VALUES(?,?,?)").bind(id,account.id,now)] : [])
+          ...(account ? [env.DB.prepare("INSERT INTO customer_order_access(order_id,account_id,created_at) VALUES(?,?,?)").bind(id,account.id,now)] : []),
+          ...(input.whatsappConsent === true ? [
+            env.DB.prepare("INSERT INTO whatsapp_consent(order_id) VALUES(?)").bind(id),
+            enqueueWhatsApp(env.DB,id,"Recebido")
+          ] : [])
         ]);
       } catch (error) {
         if (/CHECK constraint/i.test(String(error))) return json({error:"O estoque ou o preço mudou. Revise a sacola."}, 409);
         throw error;
       }
+      if (input.whatsappConsent === true) notifyOnWhatsApp(env,ctx);
       return json({ ok: true, order: { id, createdAt: now, status: "Recebido", total: cents / 100 } }, 201);
     }
 
@@ -168,6 +180,7 @@ async function fetchHandler(request, env) {
 
     if (url.pathname.startsWith("/api/admin/")) {
       if (!await adminOk(request, env.DB)) return json({ error: "Sessão expirada. Entre novamente." }, 401);
+      if (url.pathname === "/api/admin/whatsapp" && ["GET","PUT"].includes(request.method)) return await whatsappAdmin(request,env,json,readJson);
       const printResponse = await adminPrint(request, env.DB, url.pathname, json, readJson);
       if (printResponse) return printResponse;
       if (url.pathname === "/api/admin/logout" && request.method === "POST") {
@@ -259,9 +272,15 @@ async function fetchHandler(request, env) {
         if (!ORDER_STATUSES.includes(input.status)) return json({ error: "Status inválido." }, 400);
         const id = String(input.id || "");
         const update = env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(input.status, id);
-        const result = input.status === "Cancelado" ? (await env.DB.batch([
+        let result;
+        if (Object.hasOwn(messageStages,input.status)) {
+          [,result] = await env.DB.batch([enqueueWhatsApp(env.DB,id,input.status,true),update]);
+          notifyOnWhatsApp(env,ctx);
+        } else {
+          result = input.status === "Cancelado" ? (await env.DB.batch([
           update, env.DB.prepare("UPDATE print_jobs SET state='cancelled' WHERE order_id=? AND state='waiting'").bind(id)
-        ]))[0] : await update.run();
+          ]))[0] : await update.run();
+        }
         return json({ ok: result.meta.changes > 0 });
       }
       if (url.pathname === "/api/admin/photos" && request.method === "GET") {
@@ -333,4 +352,11 @@ async function fetchHandler(request, env) {
     return json({ error: error && error.message ? error.message : "Erro interno." }, 500);
   }
 }
-export default { fetch: fetchHandler };
+export default {
+  fetch:fetchHandler,
+  async scheduled(controller,env) {
+    if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) return;
+    await env.DB.batch(whatsappSchema(env.DB));
+    await deliverWhatsApp(env,10);
+  }
+};

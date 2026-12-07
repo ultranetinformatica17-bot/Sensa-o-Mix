@@ -1,0 +1,131 @@
+import { normalizePhone } from "./customer-accounts.js";
+
+export const messageStages = { "Recebido":"received", "Em preparo":"preparing", "Saiu para entrega":"outgoing" };
+const defaults = {
+  enabled:false, welcome:"Bem-vindo à Sensação Mix!",
+  received:"sensacao_pedido_recebido", preparing:"sensacao_pedido_preparo", outgoing:"sensacao_pedido_entrega"
+};
+const phoneId = env => /^\d{5,30}$/.test(env.WHATSAPP_PHONE_NUMBER_ID || "");
+const connected = env => !!env.WHATSAPP_TOKEN && phoneId(env);
+
+export function whatsappSchema(db) {
+  return [
+    db.prepare("CREATE TABLE IF NOT EXISTS whatsapp_settings(slot INTEGER PRIMARY KEY, config TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS whatsapp_consent(order_id TEXT PRIMARY KEY)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS whatsapp_outbox(order_id TEXT NOT NULL,stage TEXT NOT NULL, state TEXT NOT NULL,
+       created_at INTEGER NOT NULL,next_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0, detail TEXT,
+       PRIMARY KEY(order_id,stage))`),
+    db.prepare("CREATE INDEX IF NOT EXISTS whatsapp_due ON whatsapp_outbox(state,next_at)")
+  ];
+}
+
+async function settings(db) {
+  const row = await db.prepare("SELECT config FROM whatsapp_settings WHERE slot=1").first();
+  return row ? {...defaults,...JSON.parse(row.config)} : {...defaults};
+}
+
+export async function whatsappPublic(env, json) {
+  const config = await settings(env.DB);
+  return json({welcome:config.welcome, available:connected(env) && config.enabled});
+}
+
+export async function whatsappAdmin(request, env, json, readJson) {
+  const db = env.DB;
+  if (request.method === "GET") {
+    const [config,outbox] = await Promise.all([
+      settings(db),
+      db.prepare(`SELECT order_id,stage,state,detail,created_at FROM whatsapp_outbox
+        ORDER BY created_at DESC,rowid DESC LIMIT 25`).all()
+    ]);
+    return json({config,connected:connected(env),activity:outbox.results});
+  }
+  if (request.method === "PUT") {
+    const input = await readJson(request,4000);
+    const welcome = typeof input.welcome === "string" ? input.welcome.trim() : "";
+    const keys = ["received","preparing","outgoing"];
+    if (!welcome || welcome.length > 120 || typeof input.enabled !== "boolean" ||
+        !keys.every(key => typeof input[key] === "string" && /^[a-z0-9_]{1,100}$/.test(input[key]))) {
+      return json({error:"Informe a saudação e os três nomes dos modelos, usando letras minúsculas, números e sublinhados."},400);
+    }
+    if (input.enabled && !connected(env)) {
+      return json({error:"Configure WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID no Cloudflare para ativar os envios."},409);
+    }
+    const config = {enabled:input.enabled,welcome,received:input.received,preparing:input.preparing,outgoing:input.outgoing};
+    await db.prepare("INSERT OR REPLACE INTO whatsapp_settings(slot,config) VALUES(1,?)").bind(JSON.stringify(config)).run();
+    return json({ok:true});
+  }
+}
+
+export function enqueueWhatsApp(db, id, status, transition = false) {
+  const now = Date.now();
+  return db.prepare(`INSERT OR IGNORE INTO whatsapp_outbox(order_id,stage,state,created_at,next_at)
+    SELECT o.id,?,'pending',?,? FROM orders o JOIN whatsapp_consent c ON c.order_id=o.id
+    JOIN whatsapp_settings s ON s.slot=1 AND json_extract(s.config,'$.enabled')=1
+    WHERE o.id=? AND o.status${transition ? "<>" : "="}? AND (?!='outgoing' OR o.fulfillment='delivery')`)
+    .bind(messageStages[status],now,now,id,status,messageStages[status]);
+}
+
+const clean = value => String(value ?? "").replace(/\s+/g," ").trim();
+const price = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
+function parameters(job) {
+  const values = [clean(job.customer_name).slice(0,120) || "cliente",job.order_id];
+  if (job.stage === "received") {
+    const summary = JSON.parse(job.items_json).map(item => item.qty + "× " + clean(item.name)).join("; ");
+    values.push(summary.length > 750 ? summary.slice(0,747) + "..." : summary,
+      clean(price.format(job.total_cents / 100)));
+  }
+  return values.map(value => ({type:"text",text:value}));
+}
+
+async function send(env, job, config) {
+  const phone = normalizePhone(job.customer_phone);
+  if (!/^[1-9]\d9\d{8}$/.test(phone)) return {state:"failed",detail:"Informe um celular brasileiro com DDD."};
+  try {
+    const response = await fetch("https://graph.facebook.com/v27.0/" + env.WHATSAPP_PHONE_NUMBER_ID + "/messages",{
+      method:"POST",headers:{authorization:"Bearer " + env.WHATSAPP_TOKEN,"content-type":"application/json"},
+      signal:AbortSignal.timeout(8000),
+      body:JSON.stringify({
+        messaging_product:"whatsapp",to:"55" + phone,type:"template",
+        template:{name:config[job.stage],language:{code:"pt_BR"},
+          components:[{type:"body",parameters:parameters(job)}]}
+      })
+    });
+    const payload = await response.json().catch(() => null);
+    if (response.ok && payload?.messages?.[0]?.id) return {state:"accepted",detail:null};
+    const code = Number(payload?.error?.code);
+    const detail = "Resposta da Meta " + response.status + (code ? " (código " + code + ")" : "") + ".";
+    if (response.status === 429 && job.attempts < 3) {
+      return {state:"pending",detail,next:Date.now()+job.attempts*120_000};
+    }
+    return {state:response.ok || response.status >= 500 ? "review" : "failed",detail};
+  } catch {
+    return {state:"review",detail:"O envio não pôde ser confirmado pela Meta."};
+  }
+}
+
+export async function deliverWhatsApp(env, limit = 3) {
+  if (!connected(env)) return;
+  const db = env.DB;
+  const config = await settings(db);
+  if (!config.enabled) return;
+  const now = Date.now();
+  await db.batch([
+    db.prepare("UPDATE whatsapp_outbox SET state='review',detail='Envio interrompido; confira no WhatsApp.' WHERE state='sending' AND next_at<=?").bind(now),
+    db.prepare("UPDATE whatsapp_outbox SET state='skipped',detail='Pedido cancelado ou aviso vencido.' WHERE state='pending' AND (created_at<? OR order_id IN (SELECT id FROM orders WHERE status='Cancelado'))").bind(now-3_600_000)
+  ]);
+  for (let i=0;i<limit;i++) {
+    const claimed = await db.prepare(`UPDATE whatsapp_outbox SET state='sending',next_at=?,attempts=attempts+1
+      WHERE rowid=(SELECT w.rowid FROM whatsapp_outbox w WHERE w.state='pending' AND w.next_at<=?
+        AND NOT EXISTS (SELECT 1 FROM whatsapp_outbox earlier WHERE earlier.order_id=w.order_id AND
+          (earlier.created_at<w.created_at OR (earlier.created_at=w.created_at AND earlier.rowid<w.rowid))
+          AND earlier.state IN ('pending','sending')) ORDER BY w.created_at,w.rowid LIMIT 1)
+      RETURNING order_id,stage,attempts`).bind(now+120_000,Date.now()).first();
+    if (!claimed) return;
+    const order = await db.prepare("SELECT customer_name,customer_phone,items_json,total_cents,status FROM orders WHERE id=?").bind(claimed.order_id).first();
+    const result = !order || order.status === "Cancelado"
+      ? {state:"skipped",detail:"Pedido cancelado."}
+      : await send(env,{...claimed,...order},config);
+    await db.prepare("UPDATE whatsapp_outbox SET state=?,detail=?,next_at=? WHERE order_id=? AND stage=? AND state='sending'")
+      .bind(result.state,result.detail,result.next || 0,claimed.order_id,claimed.stage).run();
+  }
+}

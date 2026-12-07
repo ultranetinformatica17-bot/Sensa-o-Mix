@@ -3,6 +3,7 @@
   "name": "sensa-o-mix",
   "main": "worker.js",
   "compatibility_date": "2026-12-06",
+  "triggers": { "crons": ["*/2 * * * *"] },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",

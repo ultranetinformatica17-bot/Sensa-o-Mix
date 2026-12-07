@@ -16,6 +16,11 @@
     return activeCustomer;
   }
   readCustomer().catch(() => {});
+  const storeSettings = api("/loja").then(response => response.ok ? response.json() : {}).catch(() => ({}));
+  storeSettings.then(({welcome}) => {
+    const greeting = document.querySelector(".hero .eyebrow");
+    if (greeting && welcome) greeting.textContent = welcome;
+  });
   window.productPhoto = product => product.photo
     ? '<img class="product-photo" src="' + safe(product.photo) + '" alt="' + safe(product.name) + '" loading="lazy">'
     : "<span>" + safe(product.icon) + "</span>";
@@ -73,6 +78,16 @@
       }
     }
     if (button) button.textContent = "Confirmar pedido";
+    const {available} = await storeSettings;
+    if (available && button?.isConnected) {
+      const consent = document.createElement("label");
+      consent.style.cssText = "display:flex;align-items:flex-start;gap:8px;margin:12px 0";
+      const choice = document.createElement("input");
+      choice.type = "checkbox";
+      choice.name = "whatsappConsent";
+      consent.append(choice,"Quero receber a confirmação e as atualizações deste pedido pelo WhatsApp.");
+      button.before(consent);
+    }
   };
   window.submitDemoOrder = async function (event) {
     event.preventDefault();
@@ -82,7 +97,8 @@
       customer, fulfillment: form.get("fulfillment"), address: form.get("custAddress") || "",
       reference: form.get("reference") || "", point: window.getPickedPoint ? window.getPickedPoint() : null,
       payment: form.get("payment"), note: form.get("orderNote") || "", items: cart,
-      useAccount: document.querySelector("#custPhone").readOnly
+      useAccount: document.querySelector("#custPhone").readOnly,
+      whatsappConsent: form.has("whatsappConsent")
     };
     const button = document.querySelector('#checkoutForm button[type="submit"]');
     if (button) { button.disabled = true; button.textContent = "Enviando pedido…"; }
