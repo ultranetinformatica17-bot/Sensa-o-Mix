@@ -22,6 +22,12 @@
     oldCheckout();
     const notice = document.querySelector("#checkoutForm .notice");
     const button = document.querySelector('#checkoutForm button[type="submit"]');
+    if (!button) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem("sm-customer") || "{}");
+      document.querySelector("#custPhone").value = saved.phone || "";
+      document.querySelector("#custName").value = saved.name || "";
+    } catch { /* The checkout still works without a saved profile. */ }
     if (notice) notice.textContent = "Seu pedido será enviado diretamente à loja.";
     if (button) button.textContent = "Confirmar pedido";
   };
@@ -79,6 +85,7 @@
   };
 
   window.storeLogin = function () {
+    if (token()) return window.openLiveAdmin();
     window.openModal("Acesso da loja", '<div class="notice">Use a senha administrativa configurada nos segredos do Worker.</div><div class="field" style="margin-top:14px"><label for="liveAdminPassword">Senha administrativa</label><input id="liveAdminPassword" type="password" autocomplete="current-password"></div><button class="full-btn" id="liveAdminSubmit">Entrar</button>');
     document.getElementById("liveAdminSubmit").onclick = async () => {
       const button = document.getElementById("liveAdminSubmit"); button.disabled = true;
@@ -201,4 +208,7 @@
       if (response.ok) { delete photos[id]; window.renderProducts(); preview.innerHTML = "<span>📷</span>"; window.toast("Foto removida."); }
     };
   };
+  document.getElementById("openAccount").onclick = () => window.storeLogin();
+  document.getElementById("checkoutBtn").onclick = () => window.checkout();
+  document.getElementById("trackOrder").onclick = () => window.trackExisting();
 })();

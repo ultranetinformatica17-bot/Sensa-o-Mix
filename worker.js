@@ -14,6 +14,10 @@ const sha256 = async value => {
   return [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, "0")).join("");
 };
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, "0")).join("");
+function normalizePhone(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return digits.startsWith("55") && (digits.length === 12 || digits.length === 13) ? digits.slice(2) : digits;
+}
 async function initDb(db) {
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,name TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)"),
@@ -55,7 +59,7 @@ async function fetchHandler(request, env) {
       const input = await readJson(request);
       const customer = input.customer || {};
       const name = String(customer.name || "").trim().slice(0, 120);
-      const phone = String(customer.phone || "").replace(/\D/g, "").slice(0, 20);
+      const phone = normalizePhone(customer.phone);
       const fulfillment = input.fulfillment === "pickup" ? "pickup" : "delivery";
       const address = fulfillment === "pickup" ? "Retirada no local" : String(input.address || "").trim().slice(0, 240);
       const items = Array.isArray(input.items) ? input.items.slice(0, 40).map(item => {
@@ -67,7 +71,7 @@ async function fetchHandler(request, env) {
       }) : [];
       const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
       const payment = String(input.payment || "Pix na entrega");
-      if (name.length < 2 || phone.length < 10 || (fulfillment === "delivery" && address.length < 5) || !items.length || cents <= 0 || cents > 500000) {
+      if (name.length < 2 || !/^[1-9]\d{9,10}$/.test(phone) || (fulfillment === "delivery" && address.length < 5) || !items.length || cents <= 0 || cents > 500000) {
         return json({ error: "Confira nome, telefone, endereço e itens do pedido." }, 400);
       }
       if (!["Pix na entrega", "Dinheiro", "Cartão na entrega"].includes(payment)) return json({ error: "Forma de pagamento inválida." }, 400);
