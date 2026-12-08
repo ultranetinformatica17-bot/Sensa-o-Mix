@@ -2,7 +2,7 @@ import { DEFAULT_PRODUCTS, MENUME_PRODUCTS } from "./catalog-defaults.js";
 import { printSchema, adminPrint, agentPrint } from "./printing.js";
 import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
 import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
-import { profileSchema, readProfile, readLogo, saveProfile, setOrderAvailability } from "./store-profile.js";
+import { profileSchema, readProfile, readLogo, saveProfile, setOrderAvailability, neighborhoodKey } from "./store-profile.js";
 import { optionsFor, toppingGroup, priceItem } from "./order-options.js";
 import { referencePhoto, photoCredit } from "./catalog-photos.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
@@ -50,15 +50,16 @@ async function listAdminOrders(db, params) {
   const page = Math.max(0,Math.min(100000,Number.parseInt(params.get("page"),10) || 0));
   const limit = paginated ? 50 : 200;
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
-  const rows = await db.prepare(`SELECT o.*,(SELECT j.state FROM print_jobs j WHERE j.order_id=o.id
-    ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1) AS print_state FROM orders o ${where}
+  const rows = await db.prepare(`SELECT o.*,d.fee_cents,d.neighborhood,(SELECT j.state FROM print_jobs j WHERE j.order_id=o.id
+    ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1) AS print_state FROM orders o LEFT JOIN order_delivery d ON d.order_id=o.id ${where}
     ORDER BY o.created_at DESC,o.id DESC LIMIT ? OFFSET ?`)
     .bind(...args,limit + Number(paginated),paginated ? page*limit : 0).all();
   const orders = rows.results.slice(0,limit).map(row => ({
     id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at, printState: row.print_state,
     customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,
     address: row.address, reference: row.reference, point: JSON.parse(row.point_json || "null"),
-    payment: row.payment, note: row.note, items: JSON.parse(row.items_json)
+    payment: row.payment, note: row.note, items: JSON.parse(row.items_json),
+    deliveryFee: row.fee_cents == null ? null : row.fee_cents / 100
   }));
   return paginated ? {orders,stats,hasMore:rows.results.length > limit} : orders;
 }
@@ -81,6 +82,7 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,name TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_phone TEXT NOT NULL,customer_name TEXT NOT NULL,fulfillment TEXT NOT NULL,address TEXT NOT NULL,reference TEXT NOT NULL,point_json TEXT,payment TEXT NOT NULL,note TEXT NOT NULL,items_json TEXT NOT NULL,total_cents INTEGER NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,printed_at TEXT)"),
     db.prepare("CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at DESC)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS order_delivery(order_id TEXT PRIMARY KEY,neighborhood TEXT NOT NULL,fee_cents INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,expires_at TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_devices(id TEXT PRIMARY KEY,label TEXT NOT NULL,names_json TEXT NOT NULL,seen_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
@@ -148,7 +150,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=menu6" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=entrega7" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -184,11 +186,25 @@ async function fetchHandler(request, env, ctx) {
         return json({error:"Use o telefone da conta para finalizar este pedido."}, 400);
       }
       const fulfillment = input.fulfillment === "pickup" ? "pickup" : "delivery";
-      const address = fulfillment === "pickup" ? "Retirada no local" : String(input.address || "").trim().slice(0, 240);
+      let address = fulfillment === "pickup" ? "Retirada no local" : String(input.address || "").trim().slice(0, 240);
       const requested = Array.isArray(input.items) ? input.items : [];
       if (!requested.length || requested.length > 40) return json({error:"Confira os itens da sacola."}, 400);
       const store = await readProfile(env.DB);
       if (!store.acceptingOrders) return json({error:"A loja está fechada para novos pedidos.",closed:true}, 400);
+      let deliveryRate;
+      if (fulfillment === "delivery" && store.deliveryRates.length) {
+        const chosen = neighborhoodKey(input.deliveryNeighborhood);
+        deliveryRate = store.deliveryRates.find(rate => neighborhoodKey(rate.neighborhood) === chosen);
+        if (!deliveryRate) return json({error:"Escolha um bairro atendido pela loja.",deliveryChanged:true},409);
+        if (input.deliveryFeeCents !== deliveryRate.cents) {
+          return json({error:"A taxa de entrega mudou. Confira o novo valor antes de confirmar.",deliveryChanged:true},409);
+        }
+        if (address.length >= 5 && !address.split(/[,;–—]/).some(part=>neighborhoodKey(part) === chosen)) {
+          address = address.slice(0,155) + " — " + deliveryRate.neighborhood;
+        }
+      } else if (fulfillment === "delivery" && input.deliveryNeighborhood) {
+        return json({error:"As condições de entrega mudaram. Confira o pedido antes de confirmar.",deliveryChanged:true},409);
+      }
       await initCatalog(env.DB);
       const ids = [...new Set(requested.flatMap(item => [item?.id,...(Array.isArray(item?.addons) ? item.addons.slice(0,26) : [])])
         .filter(id => typeof id === "string" && id.length <= 80))];
@@ -230,6 +246,7 @@ async function fetchHandler(request, env, ctx) {
       }
       if (!["Pix na entrega", "Dinheiro", "Cartão na entrega"].includes(payment)) return json({ error: "Forma de pagamento inválida." }, 400);
       if (cents<store.minimumCents) return json({error:"O subtotal precisa atingir o pedido mínimo anunciado no cardápio."},400);
+      const totalCents = cents + (deliveryRate?.cents || 0);
       const id = "SM" + crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase();
       const now = new Date().toISOString();
       const updateStock = [...quantities].map(([productId, qty]) => env.DB.prepare(
@@ -241,7 +258,9 @@ async function fetchHandler(request, env, ctx) {
           env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now),
           env.DB.prepare(`INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,CASE WHEN (SELECT json_extract(profile,'$.acceptingOrders') FROM store_profile WHERE slot=1)=0 THEN NULL ELSE ? END,?,NULL)`)
-            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now),
+            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), totalCents, "Recebido", now),
+          ...(deliveryRate ? [env.DB.prepare("INSERT INTO order_delivery(order_id,neighborhood,fee_cents) VALUES(?,?,?)")
+            .bind(id,deliveryRate.neighborhood,deliveryRate.cents)] : []),
           ...(account ? [env.DB.prepare("INSERT INTO customer_order_access(order_id,account_id,created_at) VALUES(?,?,?)").bind(id,account.id,now)] : []),
           ...(input.whatsappConsent === true ? [
             env.DB.prepare("INSERT INTO whatsapp_consent(order_id) VALUES(?)").bind(id),
@@ -256,7 +275,7 @@ async function fetchHandler(request, env, ctx) {
         throw error;
       }
       if (input.whatsappConsent === true) notifyOnWhatsApp(env,ctx);
-      return json({ ok: true, order: { id, createdAt: now, status: "Recebido", total: cents / 100 } }, 201);
+      return json({ ok: true, order: { id, createdAt: now, status: "Recebido", total: totalCents / 100 } }, 201);
     }
 
     const publicOrder = url.pathname.match(/^\/api\/orders\/([A-Z0-9]+)$/i);

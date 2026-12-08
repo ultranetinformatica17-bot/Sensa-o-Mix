@@ -109,6 +109,8 @@ function renderStoreSettings(profile) {
   customLogo = profile.customLogo;
   for (const name of storeFields) storeForm.elements[name].value = profile[name];
   storeForm.elements.minimum.value = (profile.minimumCents / 100).toFixed(2);
+  storeForm.elements.deliveryRates.value = (profile.deliveryRates || []).map(rate =>
+    rate.neighborhood + " = " + (rate.cents / 100).toFixed(2).replace(".",",")).join("\n");
   storeForm.elements.acceptingOrders.checked = profile.acceptingOrders;
   renderAvailability(profile.acceptingOrders);
   id("store-logo-preview").src = profile.logo;
@@ -192,8 +194,14 @@ storeForm.onsubmit = async event => {
   try {
     const fields = new FormData(storeForm);
     const body = Object.fromEntries(storeFields.map(name => [name,fields.get(name)]));
+    const deliveryRates = String(fields.get("deliveryRates") || "").split(/\r?\n/).flatMap((line,index) => {
+      if (!line.trim()) return [];
+      const match = /^([^=]+)=\s*(\d+(?:[,.]\d{1,2})?)\s*$/.exec(line);
+      if (!match) throw new Error("Taxas de entrega: confira a linha " + (index+1) + ". Use Bairro = 5,00.");
+      return [{neighborhood:match[1].trim(),cents:Math.round(Number(match[2].replace(",","."))*100)}];
+    });
     const profile = await request("store-profile",{method:"PUT",body:{...body,logoData:pendingLogo,customLogo,
-      minimumCents:Math.round(Number(fields.get("minimum"))*100), acceptingOrders:fields.has("acceptingOrders")}});
+      minimumCents:Math.round(Number(fields.get("minimum"))*100), acceptingOrders:fields.has("acceptingOrders"),deliveryRates}});
     renderStoreSettings(profile);
     window.applyStoreProfile?.(profile);
     notify("Configurações publicadas no cardápio.");
@@ -417,7 +425,8 @@ function renderOrders() {
       ? `<a class="text-link" href="https://maps.google.com/?q=${point.lat},${point.lng}" target="_blank" rel="noopener">Ver ponto no mapa ↗</a>` : "";
     return `<article class="surface order-card">
       <header class="order-head"><div><h2>${escape(order.customer.name)}</h2><p class="order-meta">#${escape(order.id)} · ${dateTime.format(new Date(order.createdAt))}</p></div>
-      <div><strong>${currency.format(order.total)}</strong><div><span class="badge ${printState === "sent" ? "available" : ""}">${printLabels[printState] || "Aguardando"}</span></div></div></header>
+      <div><strong>${currency.format(order.total)}</strong>${order.deliveryFee != null ? '<p class="order-meta">Entrega: ' + currency.format(order.deliveryFee) + '</p>' : ''}
+      <div><span class="badge ${printState === "sent" ? "available" : ""}">${printLabels[printState] || "Aguardando"}</span></div></div></header>
       <p>${escape(order.customer.phone)} · ${escape(order.payment)} · ${order.fulfillment === "pickup" ? "Retirada" : "Entrega"}</p>
       <p>${escape(order.address)}${order.reference ? " · " + escape(order.reference) : ""} ${map}</p>
       <ul>${order.items.map(item => `<li>${item.qty}× ${escape(item.name)}${item.options?.length ? " · " + escape(item.options.join(", ")) : ""}</li>`).join("")}</ul>

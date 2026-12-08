@@ -32,8 +32,8 @@
     if (!storeStateRequest) {
       storeStateRequest = api("/loja").then(async response => {
         if (!response.ok) throw new Error("Não foi possível consultar se a loja está aberta. Tente novamente.");
-        const {acceptingOrders,minimumCents} = await response.json();
-        store = {...store,acceptingOrders,minimumCents};
+        const {acceptingOrders,minimumCents,deliveryRates} = await response.json();
+        store = {...store,acceptingOrders,minimumCents,deliveryRates};
         renderStoreOrderState();
       }).finally(() => { storeStateRequest = null; });
     }
@@ -295,6 +295,70 @@
       ". Faltam " + money((store.minimumCents-cents)/100) + "." : "";
   }
 
+  function checkoutDelivery(form,deliveryStep) {
+    const address = form.elements.custAddress;
+    const fulfillment = form.elements.fulfillment;
+    const neighborhood = document.createElement("select");
+    neighborhood.id = neighborhood.name = "deliveryNeighborhood";
+    neighborhood.autocomplete = "address-level3";
+    const field = document.createElement("div");
+    field.className = "field";
+    const label = document.createElement("label");
+    label.htmlFor = neighborhood.id;
+    label.textContent = "Bairro da entrega";
+    const status = document.createElement("p");
+    status.className = "small-note";
+    status.setAttribute("role","status");
+    field.append(label,neighborhood,status);
+    address.closest(".field").after(field);
+
+    const totalRow = form.querySelector(".total-row");
+    const summary = document.createElement("p");
+    summary.className = "small-note";
+    totalRow.before(summary);
+    const notice = totalRow.nextElementSibling;
+    const subtotal = cart.reduce((sum,item)=>sum+Math.round(item.price*100)*item.qty,0);
+    const normalize = value => value.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
+    let rates = new Map();
+
+    function update() {
+      const pickup = fulfillment.value === "pickup";
+      field.hidden = !rates.size;
+      neighborhood.required = !pickup && rates.size > 0;
+      neighborhood.disabled = !neighborhood.required;
+      const rate = pickup ? 0 : rates.get(neighborhood.value);
+      form.dataset.deliveryFee = rate == null ? "" : String(rate);
+      status.textContent = rate == null ? "Escolha seu bairro para calcular a entrega." :
+        "Taxa de entrega · " + (rate === 0 ? "Grátis" : money(rate/100));
+      summary.textContent = rate == null ? "" : "Produtos " + money(subtotal/100) + " + entrega " + money(rate/100);
+      summary.hidden = rate == null || pickup;
+      totalRow.querySelector("span").textContent = rate == null ? "Total dos produtos" : "Total do pedido";
+      totalRow.querySelector("strong").textContent = money((subtotal+(rate || 0))/100);
+      if (notice?.matches(".small-note")) {
+        notice.hidden = pickup || rate != null;
+        notice.textContent = rates.size ? "Confira o bairro da entrega." : "A loja confirmará a taxa de entrega.";
+      }
+    }
+
+    function fillRates() {
+      const chosen = neighborhood.value;
+      rates = new Map((store.deliveryRates || []).map(rate=>[rate.neighborhood,rate.cents]));
+      neighborhood.replaceChildren(new Option("Selecione seu bairro",""),...Array.from(rates,([name])=>new Option(name,name)));
+      const segments = address.value.split(/[,;–—]/).map(normalize);
+      neighborhood.value = rates.has(chosen) ? chosen : [...rates.keys()].find(name=>segments.includes(normalize(name))) || "";
+      update();
+    }
+
+    fulfillment.addEventListener("change",update);
+    neighborhood.addEventListener("change",update);
+    address.addEventListener("blur",() => { if (!neighborhood.value) fillRates(); });
+    form.addEventListener("deliveryrateschange",() => {
+      fillRates();
+      if (neighborhood.required && !neighborhood.value) deliveryStep();
+    });
+    fillRates();
+  }
+
   function checkoutSteps(form) {
     const parts = [...form.children];
     const sections = [parts.slice(0,2),parts.slice(2,4),parts.slice(4)];
@@ -356,6 +420,7 @@
       event.stopImmediatePropagation();
       if (current < 2) next.click();
     },true);
+    checkoutDelivery(form,()=>show(1));
     show(0);
   }
 
@@ -410,10 +475,13 @@
   };
   window.submitDemoOrder = async function (event) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const checkoutForm = event.currentTarget;
+    const form = new FormData(checkoutForm);
     const customer = { name: String(form.get("custName") || "").trim(), phone: String(form.get("custPhone") || "").trim() };
     const payload = {
       customer, fulfillment: form.get("fulfillment"), address: form.get("custAddress") || "",
+      deliveryNeighborhood: form.get("deliveryNeighborhood") || "",
+      deliveryFeeCents: checkoutForm.dataset.deliveryFee === "" ? undefined : Number(checkoutForm.dataset.deliveryFee),
       reference: form.get("reference") || "", point: window.getPickedPoint ? window.getPickedPoint() : null,
       payment: form.get("payment"), note: form.get("orderNote") || "", items: cart,
       useAccount: document.querySelector("#custPhone").readOnly,
@@ -434,6 +502,11 @@
       if (response.status === 401 && payload.useAccount) {
         location.assign("./conta.html?voltar=pedido");
         return;
+      }
+      if (data.deliveryChanged) {
+        await refreshStoreOrderState();
+        checkoutForm.dispatchEvent(new Event("deliveryrateschange"));
+        throw new Error(data.error);
       }
       if (response.status === 409) {
         closeModal();
