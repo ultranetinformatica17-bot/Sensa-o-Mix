@@ -98,13 +98,15 @@ async function refresh() {
 }
 
 const storeForm = id("store-settings");
-const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent"];
+const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent","heroGreeting","heroTitle","heroPromotion"];
 let pendingLogo, customLogo;
 let readingLogo = false;
 function renderStoreSettings(profile) {
   pendingLogo = undefined;
   customLogo = profile.customLogo;
   for (const name of storeFields) storeForm.elements[name].value = profile[name];
+  storeForm.elements.minimum.value = (profile.minimumCents / 100).toFixed(2);
+  storeForm.elements.acceptingOrders.checked = profile.acceptingOrders;
   id("store-logo-preview").src = profile.logo;
   id("store-logo-input").value = "";
 }
@@ -186,7 +188,8 @@ storeForm.onsubmit = async event => {
   try {
     const fields = new FormData(storeForm);
     const body = Object.fromEntries(storeFields.map(name => [name,fields.get(name)]));
-    const profile = await request("store-profile",{method:"PUT",body:{...body,logoData:pendingLogo,customLogo}});
+    const profile = await request("store-profile",{method:"PUT",body:{...body,logoData:pendingLogo,customLogo,
+      minimumCents:Math.round(Number(fields.get("minimum"))*100), acceptingOrders:fields.has("acceptingOrders")}});
     renderStoreSettings(profile);
     window.applyStoreProfile?.(profile);
     notify("Configurações publicadas no cardápio.");

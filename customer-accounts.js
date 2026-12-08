@@ -191,7 +191,7 @@ export async function accountRequest(request, db, url, json, readJson) {
       ORDER BY a.created_at DESC,a.order_id DESC LIMIT 16 OFFSET ?`).bind(customer.id,(page-1)*15).all();
     return json({hasMore:results.length>15,orders:results.slice(0,15).map(row => ({
       id:row.id,status:row.status,total:row.total_cents/100,fulfillment:row.fulfillment,createdAt:row.created_at,
-      items:JSON.parse(row.items_json).map(item => ({name:item.name,qty:item.qty}))
+      items:JSON.parse(row.items_json).map(item => ({name:item.name,qty:item.qty,options:item.options || []}))
     }))});
   }
   return json({error:"Rota da conta não encontrada."}, 404);

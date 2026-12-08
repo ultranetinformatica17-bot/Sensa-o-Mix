@@ -72,7 +72,10 @@ const price = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 function parameters(job) {
   const values = [clean(job.customer_name).slice(0,120) || "cliente",job.order_id];
   if (job.stage === "received") {
-    const summary = JSON.parse(job.items_json).map(item => item.qty + "× " + clean(item.name)).join("; ");
+    const summary = JSON.parse(job.items_json).map(item => {
+      const options = (item.options || []).filter(option => !option.startsWith("Obs.: ")).join(", ");
+      return item.qty + "× " + clean(item.name) + (options ? " (" + clean(options) + ")" : "");
+    }).join("; ");
     values.push(summary.length > 750 ? summary.slice(0,747) + "..." : summary,
       clean(price.format(job.total_cents / 100)));
   }

@@ -3,6 +3,8 @@ import { printSchema, adminPrint, agentPrint } from "./printing.js";
 import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
 import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
 import { profileSchema, readProfile, readLogo, saveProfile } from "./store-profile.js";
+import { optionsFor, toppingGroup, priceItem } from "./order-options.js";
+import { referencePhoto } from "./catalog-photos.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const CORS = {
   "access-control-allow-origin": "*",
@@ -47,8 +49,9 @@ async function readCatalog(db, admin = false) {
     LEFT JOIN product_photos p ON p.product_id=c.id ${scope} ORDER BY c.rowid`).all();
   return rows.results.map(row => ({
     id: row.id, name: row.name, desc: row.description, cat: row.category,
-    price: row.price_cents / 100, icon: row.icon, tag: row.tag,
-    photo: row.photo_version ? "/api/catalog-photo/" + encodeURIComponent(row.id) + "?v=" + encodeURIComponent(row.photo_version) : "",
+    price: row.price_cents / 100, icon: row.icon, tag: row.tag, customization:optionsFor(row.id), toppingGroup:toppingGroup(row),
+    photo: row.photo_version ? "/api/catalog-photo/" + encodeURIComponent(row.id) + "?v=" + encodeURIComponent(row.photo_version) : referencePhoto(row.id),
+    ...(row.id.startsWith("acai-cop-") ? { cupuacuPhoto:referencePhoto("cupuaçu") } : {}),
     ...(admin ? { active: !!row.active, stock: row.stock } : {})
   }));
 }
@@ -74,7 +77,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=identidade1" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=compra1" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -113,11 +116,16 @@ async function fetchHandler(request, env, ctx) {
       const address = fulfillment === "pickup" ? "Retirada no local" : String(input.address || "").trim().slice(0, 240);
       const requested = Array.isArray(input.items) ? input.items : [];
       if (!requested.length || requested.length > 40) return json({error:"Confira os itens da sacola."}, 400);
+      const store = await readProfile(env.DB);
+      if (!store.acceptingOrders) return json({error:"A loja está fechada para novos pedidos."}, 400);
       await initCatalog(env.DB);
-      const ids = [...new Set(requested.map(item => String(item?.id || "").slice(0, 80)))];
-      const { results } = await env.DB.prepare(`SELECT id,name,price_cents,active,stock FROM catalog WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+      const ids = [...new Set(requested.flatMap(item => [item?.id,...(Array.isArray(item?.addons) ? item.addons.slice(0,26) : [])])
+        .filter(id => typeof id === "string" && id.length <= 80))];
+      const { results } = await env.DB.prepare("SELECT id,name,price_cents,active,stock,category FROM catalog WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(JSON.stringify(ids)).all();
       const catalog = new Map(results.map(product => [product.id, product]));
       const quantities = new Map();
+      const baseQuantities = new Map();
       const items = [];
       for (const item of requested) {
         const id = String(item?.id || "").slice(0, 80), product = catalog.get(id);
@@ -125,16 +133,24 @@ async function fetchHandler(request, env, ctx) {
         if (!product?.active || !Number.isInteger(qty) || qty < 1 || qty > 30) {
           return json({error:"Há um item indisponível ou inválido. Revise a sacola."}, 409);
         }
-        const totalQty = (quantities.get(id) || 0) + qty;
-        if (totalQty > 30 || (product.stock !== null && totalQty > product.stock)) {
-          return json({error:"Estoque insuficiente para " + product.name + "."}, 409);
+        const baseQty = (baseQuantities.get(id) || 0) + qty;
+        if (baseQty > 30) return json({error:"Escolha até 30 unidades de " + product.name + "."},409);
+        baseQuantities.set(id,baseQty);
+        let configured;
+        try { configured = priceItem(item,product,catalog); }
+        catch (error) { return json({error:error.message},409); }
+        for (const [stockId,units] of configured.stock) {
+          const totalQty = (quantities.get(stockId) || 0) + qty*units;
+          const stockItem = catalog.get(stockId);
+          if (stockItem.stock !== null && totalQty > stockItem.stock) {
+            return json({error:"Estoque insuficiente para " + stockItem.name + "."},409);
+          }
+          quantities.set(stockId,totalQty);
         }
-        if (Math.round(Number(item.price) * 100) !== product.price_cents) {
+        if (Math.round(Number(item.price) * 100) !== configured.unitCents) {
           return json({error:"O preço de " + product.name + " mudou. Revise a sacola antes de confirmar."}, 409);
         }
-        quantities.set(id, totalQty);
-        items.push({ id, name: product.name, qty, price: product.price_cents / 100,
-          options: Array.isArray(item.options) ? item.options.slice(0, 20).map(option => String(option).slice(0, 100)) : [] });
+        items.push({id,name:product.name,qty,price:configured.unitCents/100,options:configured.labels});
       }
       const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
       const payment = String(input.payment || "Pix na entrega");
@@ -142,6 +158,7 @@ async function fetchHandler(request, env, ctx) {
         return json({ error: "Confira nome, telefone, endereço e itens do pedido." }, 400);
       }
       if (!["Pix na entrega", "Dinheiro", "Cartão na entrega"].includes(payment)) return json({ error: "Forma de pagamento inválida." }, 400);
+      if (cents<store.minimumCents) return json({error:"O subtotal precisa atingir o pedido mínimo anunciado no cardápio."},400);
       const id = "SM" + crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase();
       const now = new Date().toISOString();
       const updateStock = [...quantities].map(([productId, qty]) => env.DB.prepare(

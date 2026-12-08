@@ -80,7 +80,7 @@ function renderOrders(entries,hasMore) {
     title.append(node("h2","Pedido #" + order.id),node("strong",money.format(order.total),"account-total"));
     const status = order.status === "Entregue" && order.fulfillment === "pickup" ? "Retirado" : order.status;
     const items = node("ul");
-    for (const item of order.items) items.append(node("li",item.qty + " × " + item.name));
+    for (const item of order.items) items.append(node("li",item.qty + " × " + item.name + (item.options?.length ? " · " + item.options.join(", ") : "")));
     card.append(title,node("p",status,"account-status"),
       node("p",dateTime.format(new Date(order.createdAt)) + " · " + (order.fulfillment === "pickup" ? "Retirada" : "Entrega"),"order-meta"),items);
     return card;

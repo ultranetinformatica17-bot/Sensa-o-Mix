@@ -6,7 +6,8 @@ export const profileSchema = db => db.prepare(`CREATE TABLE IF NOT EXISTS store_
 const original = {
   name:"Sensação Mix", address:"Av. Imperatriz Leopoldina, 1235B", area:"Independência", city:"Montes Claros, MG",
   phone:"38999233510", instagram:"https://instagram.com/sorveteriasensacao", facebook:"https://facebook.com/sorveteriasensacao",
-  primary:"#461044", accent:"#ffd52f", themed:false
+  primary:"#461044", accent:"#ffd52f", themed:false, minimumCents:1000, acceptingOrders:true,
+  heroGreeting:"", heroTitle:"", heroPromotion:""
 };
 
 export async function readProfile(db) {
@@ -46,6 +47,18 @@ export async function saveProfile(request, db, json, readJson) {
     return json({error:"Confira nome, cidade, endereço, telefone com DDD e links das redes sociais."},400);
   }
   const primary = String(input.primary || ""), accent = String(input.accent || "");
+  const current = await readProfile(db);
+  const minimumCents = input.minimumCents ?? current.minimumCents;
+  const acceptingOrders = input.acceptingOrders ?? current.acceptingOrders;
+  const heroGreeting = String(input.heroGreeting ?? current.heroGreeting).trim();
+  const heroTitle = String(input.heroTitle ?? current.heroTitle).trim();
+  const heroPromotion = String(input.heroPromotion ?? current.heroPromotion).trim();
+  if (!Number.isInteger(minimumCents) || minimumCents < 0 || minimumCents > 500000 || typeof acceptingOrders !== "boolean") {
+    return json({error:"Confira o pedido mínimo e se a loja está aberta."},400);
+  }
+  if (heroGreeting.length>120 || heroTitle.length>85 || heroPromotion.length>100) {
+    return json({error:"Encurte a saudação, o título ou a promoção do dia."},400);
+  }
   if (![primary,accent].every(value => /^#[a-f0-9]{6}$/i.test(value))) {
     return json({error:"Escolha cores válidas para a loja."},400);
   }
@@ -65,7 +78,8 @@ export async function saveProfile(request, db, json, readJson) {
       return json({error:"Não foi possível ler a imagem do logo."},400);
     }
   }
-  const profile = JSON.stringify({name,address,area,city,phone,instagram,facebook,primary,accent,
+  const profile = JSON.stringify({name,address,area,city,phone,instagram,facebook,primary,accent,minimumCents,acceptingOrders,
+    heroGreeting,heroTitle,heroPromotion,
     themed:primary.toLowerCase() !== original.primary || accent.toLowerCase() !== original.accent || !!logoData || input.customLogo === true});
   if (logoData === undefined) {
     await db.prepare(`INSERT INTO store_profile(slot,profile) VALUES(1,?)

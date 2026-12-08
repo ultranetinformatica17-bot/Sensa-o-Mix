@@ -17,14 +17,160 @@
   }
   readCustomer().catch(() => {});
   const storeSettings = window.storeProfile || Promise.resolve({});
-  storeSettings.then(({welcome}) => {
+  let store = {};
+  storeSettings.then(profile => {
+    store = profile;
     const greeting = document.querySelector(".hero .eyebrow");
-    if (greeting && welcome) greeting.textContent = welcome;
+    if (greeting && (store.heroGreeting || store.welcome)) greeting.textContent = store.heroGreeting || store.welcome;
+    if (store.heroTitle) document.querySelector(".hero h1").textContent = store.heroTitle;
+    if (store.heroPromotion) document.querySelector(".hero-ribbon").textContent = store.heroPromotion;
+    const details = document.getElementById("store-order-info");
+    details.textContent = [store.acceptingOrders === false ? "Loja fechada" : "Aceitando pedidos",
+      store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
+    renderCart();
   });
   window.productPhoto = product => product.photo
-    ? '<img class="product-photo" src="' + safe(product.photo) + '" alt="' + safe(product.name) + '" loading="lazy">'
+    ? '<img class="product-photo" src="' + safe(product.photo) + '" alt="' + safe(product.name) + '" data-placeholder="' +
+      safe(product.icon || "") + '" referrerpolicy="no-referrer" loading="lazy">'
     : "<span>" + safe(product.icon) + "</span>";
+  document.addEventListener("error",event => {
+    if (!event.target.matches?.("img[data-placeholder]")) return;
+    const fallback = document.createElement("span");
+    fallback.textContent = event.target.dataset.placeholder;
+    event.target.replaceWith(fallback);
+  },true);
   let catalogRequest;
+  let available = new Map();
+  const families = [
+    {id:"sizes-cup",name:"Açaí ou cupuaçu no copo",pattern:/^acai-(?:cop-\d+|1l)$/},
+    {id:"sizes-bowl",name:"Açaí ou cupuaçu na tigela",pattern:/^acai-tig-\d+$/},
+    {id:"sizes-shake",name:"Milk-shake",pattern:/^shake-\d+$/}
+  ];
+  window.menuCards = list => {
+    const variants = new Map(families.map(family => [family.id,list.filter(product => family.pattern.test(product.id))]));
+    return list.flatMap(product => {
+      const family = families.find(entry => entry.pattern.test(product.id));
+      if (!family) return [product];
+      const sizes = variants.get(family.id);
+      if (sizes[0] !== product) return [];
+      return [{...product,id:family.id,name:family.name,desc:"Escolha o tamanho e personalize seu pedido.",
+        price:Math.min(...sizes.map(size => size.price)),from:true,photo:sizes.find(size => size.photo)?.photo}];
+    });
+  };
+
+  function itemSummary(item, product) {
+    const rule = product.customization || {};
+    const ids = item.addons || [];
+    const extras = new Map();
+    let price = Math.round(product.price*100);
+    for (const id of ids) {
+      const addon = available.get(id);
+      if (!addon?.toppingGroup) return {price:price/100,options:["Adicional indisponível. Edite este item."],invalid:true};
+      price += Math.round(addon.price*100);
+      extras.set(id,(extras.get(id) || 0)+1);
+    }
+    const options = [];
+    const invalid = !!rule.values && !rule.values.includes(item.choice);
+    if (invalid) options.push("Complete a montagem do item.");
+    else if (item.choice && rule.choice) options.push(rule.choice + ": " + item.choice);
+    extras.forEach((count,id) => options.push(count + "× " + toppingName(available.get(id))));
+    if (item.note) options.push("Obs.: " + item.note);
+    return {price:price/100,options,invalid};
+  }
+  const toppingName = product => product.name.replace(/^Adicional\s*[·–-]\s*/i,"");
+  const sizeName = product => product.id === "acai-1l" ? "1 litro" : (product.name.match(/\d+\s*ml/i)?.[0] || product.name);
+
+  function configureItem(id,index) {
+    const existing = Number.isInteger(index) ? cart[index] : null;
+    const family = families.find(entry => entry.id === id || (existing && entry.pattern.test(id)));
+    const choices = family ? [...available.values()].filter(product => family.pattern.test(product.id)).sort((a,b)=>a.price-b.price) :
+      [available.get(id)].filter(Boolean);
+    if (!choices.length) return window.toast("Produto indisponível.");
+    closeCart();
+    const rule = choices[0].customization || {};
+    const toppings = rule.toppings ? [...available.values()].filter(product => product.toppingGroup) : [];
+    const group = (key,title,limit) => {
+      const entries = toppings.filter(addon => addon.toppingGroup === key);
+      return entries.length ? '<fieldset class="compose-group" data-limit="' + limit + '"><legend>' + title +
+        '</legend><p class="small-note">Opcional. Escolha até ' + limit + '.</p>' + entries.map(addon =>
+          '<label class="compose-addon"><span>' + safe(toppingName(addon)) + '<small> + ' + money(addon.price) +
+          '</small></span><input type="number" min="0" max="' + limit + '" value="0" aria-label="Quantidade de ' + safe(toppingName(addon)) +
+          '" data-addon="' + safe(addon.id) + '"></label>').join("") + '</fieldset>' : "";
+    };
+    window.openModal(family?.name || choices[0].name,
+      '<form id="compose-item">' + (choices[0].photo ? '<div class="compose-photo">' + window.productPhoto(choices[0]) + '</div>' : '') +
+      '<p>' + safe(family ? "Monte uma porção do seu jeito." : choices[0].desc) + '</p>' +
+      (family ? '<label class="field">Tamanho<select name="sku" required><option value="">Escolha o tamanho</option>' +
+        choices.map(p=>'<option value="' + safe(p.id) + '">' + safe(sizeName(p)) + ' · ' + money(p.price) + '</option>').join("") +
+        '</select></label>' : '<input type="hidden" name="sku" value="' + safe(choices[0].id) + '">') +
+      (rule.values ? '<label class="field">' + safe(rule.choice) + '<select name="choice" required><option value="">Escolha uma opção</option>' +
+        rule.values.map(value=>'<option value="' + safe(value) + '">' + safe(value) + '</option>').join("") + '</select></label>' : '') +
+      group("extra","Adicionais",20) + group("fruit","Frutas",6) +
+      '<label class="field">Observação do item<textarea name="note" maxlength="180" placeholder="Ex.: sem cebola"></textarea></label>' +
+      '<label class="field">Quantidade<input name="qty" type="number" min="1" max="30" required value="1"></label>' +
+      '<div class="total-row"><span>Total do item</span><strong id="compose-total"></strong></div>' +
+      '<p id="compose-error" class="small-note" role="alert"></p><button type="submit" class="full-btn">' +
+      (existing ? "Salvar alterações" : "Adicionar à sacola") + '</button></form>');
+    const form = document.getElementById("compose-item");
+    if (existing) {
+      form.elements.sku.value = existing.id;
+      if (form.elements.choice) form.elements.choice.value = existing.choice || "";
+      form.elements.note.value = existing.note || "";
+      form.elements.qty.value = existing.qty;
+      for (const field of form.querySelectorAll("[data-addon]")) {
+        field.value = (existing.addons || []).filter(id => id === field.dataset.addon).length;
+      }
+    }
+    function readSelection() {
+      const groups = [...form.querySelectorAll("[data-limit]")];
+      let invalid = false;
+      const addons = groups.flatMap(group => {
+        const selected = [...group.querySelectorAll("[data-addon]")].flatMap(field =>
+          Array(Math.min(Number(group.dataset.limit),Math.max(0,Math.trunc(Number(field.value)) || 0))).fill(field.dataset.addon));
+        if (selected.length > Number(group.dataset.limit)) invalid = true;
+        return selected;
+      });
+      return {addons,invalid,choice:form.elements.choice?.value || "",note:form.elements.note.value.trim(),qty:Number(form.elements.qty.value)};
+    }
+    form.oninput = () => {
+      const product = available.get(form.elements.sku.value);
+      const selected = readSelection();
+      const total = product && itemSummary(selected,product).price * selected.qty;
+      document.getElementById("compose-total").textContent = product ? money(total) : "Escolha o tamanho";
+      document.getElementById("compose-error").textContent = selected.invalid ? "Confira o limite de cada grupo." : "";
+      const preview = form.querySelector(".compose-photo img");
+      const display = product || choices[0];
+      const photo = (selected.choice === "Cupuaçu" && display.cupuacuPhoto) || display.photo;
+      if (preview && photo && preview.getAttribute("src") !== photo) preview.src = photo;
+    };
+    form.oninput();
+    form.onsubmit = event => {
+      event.preventDefault();
+      const product = available.get(form.elements.sku.value);
+      const selected = readSelection();
+      if (!product || selected.invalid) return;
+      const summary = itemSummary(selected,product);
+      if (summary.invalid) return;
+      const line = {...product,...selected,...summary};
+      if (existing && cart[index] === existing) cart[index]=line;
+      else if (!existing) cart.push(line);
+      else { closeModal(); openCart(); return window.toast("A sacola mudou. Abra o item novamente."); }
+      closeModal();
+      saveCart();
+      renderCart();
+      openCart();
+      window.toast(existing ? "Item atualizado." : "Adicionado à sacola.");
+    };
+  }
+  window.addProduct = id => configureItem(id);
+  window.addPromo = id => configureItem(id);
+  window.editCartItem = index => { if (cart[index]) configureItem(cart[index].id,index); };
+  document.getElementById("clear-cart").onclick = () => {
+    if (!cart.length || !window.confirm("Remover todos os itens da sacola?")) return;
+    cart.length = 0;
+    saveCart();
+    renderCart();
+  };
   function refreshCatalog() {
     if (catalogRequest) return catalogRequest;
     catalogRequest = api("/menu").then(async response => {
@@ -32,25 +178,113 @@
       const menu = await response.json();
       products.splice(0, products.length, ...menu.filter(p => p.cat !== "Promoções").map(p => ({ ...p, hot: p.cat === "Hot dogs" })));
       promos.splice(0, promos.length, ...menu.filter(p => p.cat === "Promoções"));
-      const available = new Map(menu.map(p => [p.id, p]));
+      const updated = new Map(menu.map(p => [p.id, p]));
+      available = updated;
       for (let i = cart.length - 1; i >= 0; i--) {
         const current = available.get(cart[i].id);
         if (!current) cart.splice(i, 1);
-        else cart[i] = { ...cart[i], ...current };
+        else cart[i] = { ...cart[i], ...current, ...itemSummary(cart[i],current) };
       }
-      saveCart(); renderCart(); renderCartCount(); renderPromos(); renderProducts();
+      saveCart(); renderCart(); renderCartCount(); renderPromos(); renderProducts(); renderCategories();
     }).finally(() => { catalogRequest = null; });
     return catalogRequest;
   }
   refreshCatalog().catch(error => window.toast(error.message));
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && !document.getElementById("checkoutForm")) refreshCatalog().catch(() => {});
+    if (!document.hidden && !document.querySelector("#modalBackdrop.open")) refreshCatalog().catch(() => {});
   });
+
+  const oldCart = window.renderCart;
+  window.renderCart = function () {
+    oldCart();
+    const warning = cartWarning();
+    document.getElementById("clear-cart").hidden = !cart.length;
+    document.getElementById("cart-order-status").textContent = cart.length ? warning : "";
+    const checkout = document.getElementById("checkoutBtn");
+    checkout.disabled = !cart.length || !!warning;
+    checkout.style.opacity = checkout.disabled ? ".55" : "1";
+  };
+  function cartWarning() {
+    if (store.acceptingOrders === false) return "A loja está fechada para novos pedidos.";
+    if (cart.some(item => item.invalid)) return "Edite na sacola os itens com montagem pendente.";
+    const cents = cart.reduce((sum,item) => sum+Math.round(item.price*100)*item.qty,0);
+    return cents < (store.minimumCents || 0) ? "Pedido mínimo " + money(store.minimumCents/100) +
+      ". Faltam " + money((store.minimumCents-cents)/100) + "." : "";
+  }
+
+  function checkoutSteps(form) {
+    const parts = [...form.children];
+    const sections = [parts.slice(0,2),parts.slice(2,4),parts.slice(4)];
+    const progress = document.createElement("p");
+    progress.className = "checkout-progress";
+    progress.setAttribute("aria-live","polite");
+    form.prepend(progress);
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "text-button";
+    back.textContent = "Voltar";
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "full-btn";
+    next.textContent = "Continuar";
+    form.append(next,back);
+    form.noValidate = true;
+    let current = 0;
+    const panels = sections.map(nodes => {
+      const section = document.createElement("section");
+      nodes[0].before(section);
+      section.append(...nodes);
+      return section;
+    });
+    const review = document.createElement("ul");
+    review.className = "cart-options";
+    cart.forEach(item => {
+      const row = document.createElement("li");
+      row.textContent = item.qty + "× " + item.name + " · " + money(item.price*item.qty);
+      review.append(row);
+    });
+    panels[2].prepend(review);
+    const headings = ["Identificação","Entrega ou retirada","Pagamento e revisão"];
+    function show(step) {
+      current = step;
+      progress.textContent = "Etapa " + (step+1) + " de 3 · " + headings[step];
+      panels.forEach((panel,index) => { panel.hidden = index !== step; });
+      next.hidden = step === 2;
+      if (step === 1) {
+        initMap();
+        requestAnimationFrame(() => map?.invalidateSize());
+      }
+      document.querySelector(".modal")?.scrollTo(0,0);
+    }
+    function validate(step) {
+      for (const field of panels[step].querySelectorAll("input,textarea,select")) {
+        if (field.getClientRects().length && !field.reportValidity()) return false;
+      }
+      return true;
+    }
+    next.onclick = () => { if (validate(current)) show(current+1); };
+    back.onclick = () => {
+      if (current) show(current-1);
+      else { closeModal(); openCart(); }
+    };
+    form.addEventListener("submit",event => {
+      if (current === 2 && validate(current)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (current < 2) next.click();
+    },true);
+    show(0);
+  }
 
   const oldCheckout = window.checkout;
   window.checkout = async function () {
     let profile;
-    try { profile = await readCustomer(); }
+    try {
+      await storeSettings;
+      const warning = cartWarning();
+      if (warning) { openCart(); window.toast(warning); return; }
+      profile = await readCustomer();
+    }
     catch (error) { window.toast(error.message); return; }
     oldCheckout();
     const notice = document.querySelector("#checkoutForm .notice");
@@ -88,6 +322,7 @@
       consent.append(choice,"Quero receber a confirmação e as atualizações deste pedido pelo WhatsApp.");
       button.before(consent);
     }
+    checkoutSteps(document.getElementById("checkoutForm"));
   };
   window.submitDemoOrder = async function (event) {
     event.preventDefault();
