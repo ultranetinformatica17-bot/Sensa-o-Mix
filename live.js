@@ -78,6 +78,21 @@
     return {price:price/100,options,invalid};
   }
   const toppingName = product => product.name.replace(/^Adicional\s*[·–-]\s*/i,"");
+  function renderPhotoCredits(menu) {
+    const entries = menu.filter(product => product.photoCredit);
+    const panel = document.getElementById("photo-credits");
+    if (!panel) return;
+    panel.hidden = !entries.length;
+    document.getElementById("photo-credit-list").innerHTML = entries.map(product => {
+      const {source,author,license} = product.photoCredit;
+      const licenseUrl = license === "cc0" ? "https://creativecommons.org/publicdomain/zero/1.0/"
+        : license === "public-domain" ? "https://creativecommons.org/publicdomain/mark/1.0/"
+        : "https://creativecommons.org/licenses/" + license + "/";
+      const licenseName = license === "public-domain" ? "Domínio público" : license === "cc0" ? "CC0" : "CC " + license.replace("/", " ").toUpperCase();
+      return '<li><a href="' + safe(source) + '" target="_blank" rel="noopener">' + safe(toppingName(product)) +
+        '</a> · ' + safe(author) + ' · <a href="' + safe(licenseUrl) + '" target="_blank" rel="noopener">' + safe(licenseName) + '</a></li>';
+    }).join("");
+  }
   const sizeName = product => product.id === "acai-1l" ? "1 litro" : (product.name.match(/\d+\s*ml/i)?.[0] || product.name);
 
   function configureItem(id,index) {
@@ -93,7 +108,8 @@
       const entries = toppings.filter(addon => addon.toppingGroup === key);
       return entries.length ? '<fieldset class="compose-group" data-limit="' + limit + '"><legend>' + title +
         '</legend><p class="small-note">Opcional. Escolha até ' + limit + '.</p>' + entries.map(addon =>
-          '<label class="compose-addon"><span>' + safe(toppingName(addon)) + '<small> + ' + money(addon.price) +
+          '<label class="compose-addon">' + (addon.photo ? '<span class="addon-photo" aria-hidden="true">' + window.productPhoto(addon) + '</span>' : '') +
+          '<span class="addon-description">' + safe(toppingName(addon)) + '<small> + ' + money(addon.price) +
           '</small></span><input type="number" min="0" max="' + limit + '" value="0" aria-label="Quantidade de ' + safe(toppingName(addon)) +
           '" data-addon="' + safe(addon.id) + '"></label>').join("") + '</fieldset>' : "";
     };
@@ -176,6 +192,7 @@
     catalogRequest = api("/menu").then(async response => {
       if (!response.ok) throw new Error("O cardápio está temporariamente indisponível.");
       const menu = await response.json();
+      renderPhotoCredits(menu);
       products.splice(0, products.length, ...menu.filter(p => p.cat !== "Promoções").map(p => ({ ...p, hot: p.cat === "Hot dogs" })));
       promos.splice(0, promos.length, ...menu.filter(p => p.cat === "Promoções"));
       const updated = new Map(menu.map(p => [p.id, p]));

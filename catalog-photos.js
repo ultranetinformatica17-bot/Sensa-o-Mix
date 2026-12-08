@@ -25,7 +25,45 @@ const files = {
   "mate-1l":"20231009_144309_matecouro1l.png"
 };
 const directory = "https://sensacaomix.rnsofthost.com.br/menume/files/sensacaomix/images/";
+// Thumbnails of photos published on Commons, with attribution for the storefront.
+const toppings = {
+  "extra-granola":["4/43","Homemade_granola_(12272245254).jpg",330,"Karen and Brad Emerson","by/2.0"],
+  "extra-bis-preto":["1/1b","Bislacta.jpg",330,"Carioca","by-sa/3.0"],
+  "extra-leite-condensado":["3/36","Tin_of_condensed_milk.jpg",250,"Robin","by-sa/2.0"],
+  "extra-leite-em-p-":["8/8b","PowderedMilk.jpg",0,"Lorian","by-sa/3.0"],
+  "extra-amendoim":["d/d6","Roasted_peanuts_in_a_bowl.jpg",250,"Chandapiwa Malema","cc0"],
+  "extra-confete":["e/e5","Plain-M&Ms-Pile.jpg",330,"Evan-Amos","public-domain"],
+  "extra-granulado":["3/37","Hagelslag_chocolate_sprinkles.jpg",330,"Amin","by-sa/4.0"],
+  "extra-mousse-de-maracuj-":["6/64","Mousse_de_maracujá.jpg",250,"Melsj","by-sa/4.0"],
+  "extra-raspas-de-chocolate-branco":["f/f8","White_chocolate_shreds.jpg",330,"Quinn Dombrowski","by-sa/2.0"],
+  "extra-raspas-de-chocolate-preto":["3/35","Macro_Raspas_de_Chocolate.JPG",330,"Thavlosk","by-sa/3.0"],
+  "extra-nutella":["1/1f","Nutella_Spread.jpg",330,"Bruno / Germany","cc0"],
+  "extra-chantilly":["0/04","Frozen_Whipped_Cream_Sandwiches.jpg",330,"Jo","by/2.0"],
+  "extra-mousse-de-morango":["2/2c","Strawberry_Mousse.jpg",250,"Arkashis Das","by-sa/4.0"],
+  "extra-ovomaltine":["8/85","Ovomaltine_Pulver.jpg",330,"Tiia Monto","by-sa/4.0"],
+  "extra-sorvete-bola-":["1/12","Ice_Cream_Scoops.JPG",250,"Raj Gupta","by-sa/4.0"],
+  "extra-coberturas":["d/d4","Chocolate_syrup_topping_on_ice_cream.JPG",330,"Glane23","by-sa/3.0"],
+  "extra-canudinho-de-baunilha":["7/72","Barquillos.jpg",250,"Icqgirl","public-domain"],
+  "extra-morango":["a/a2","Strawberries_Macro.jpg",250,"Dprzvhar","cc0"],
+  "extra-abacaxi":["9/99","Pineapple_cutting.jpg",330,"Ssemmanda will","by-sa/4.0"],
+  "extra-kiwi":["5/50","Kiwifruit_slices_(green).jpg",250,"Fumikas Sagisavas","cc0"],
+  "extra-banana":["4/4c","Bananas.jpg",330,"Steve Hopson","by-sa/2.5"],
+  "extra-cereja":["b/bb","Cherry_Stella444.jpg",250,"Benjamint444, edição de Fir0002","by-sa/3.0"],
+  "extra-manga":["2/2c","Mango_Slice.jpg",330,"Jitesh Saini","by-sa/4.0"]
+};
+export function photoCredit(id) {
+  if (!Object.hasOwn(toppings,id)) return null;
+  const [,file,,author,license] = toppings[id];
+  return {author,license,source:"https://commons.wikimedia.org/wiki/File:" + encodeURIComponent(file)};
+}
 export function referencePhoto(id) {
+  if (Object.hasOwn(toppings,id)) {
+    const [path,file,width] = toppings[id];
+    const name = encodeURIComponent(file);
+    const host = !width || id === "extra-abacaxi" ? "upload.wikimedia.org" : "thumb.wikimedia.org";
+    return "https://" + host + "/wikipedia/commons/" +
+      (width ? "thumb/" + path + "/" + name + "/" + width + "px-" + name : path + "/" + name);
+  }
   const key = /^acai-cop-\d+$/.test(id) ? "acai-cop" : /^shake-\d+$/.test(id) ? "shake" : id;
   return Object.hasOwn(files,key) ? directory + files[key] : "";
 }

@@ -4,7 +4,7 @@ import { normalizePhone, signedInCustomer, accountRequest } from "./customer-acc
 import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
 import { profileSchema, readProfile, readLogo, saveProfile } from "./store-profile.js";
 import { optionsFor, toppingGroup, priceItem } from "./order-options.js";
-import { referencePhoto } from "./catalog-photos.js";
+import { referencePhoto, photoCredit } from "./catalog-photos.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const CORS = {
   "access-control-allow-origin": "*",
@@ -51,6 +51,7 @@ async function readCatalog(db, admin = false) {
     id: row.id, name: row.name, desc: row.description, cat: row.category,
     price: row.price_cents / 100, icon: row.icon, tag: row.tag, customization:optionsFor(row.id), toppingGroup:toppingGroup(row),
     photo: row.photo_version ? "/api/catalog-photo/" + encodeURIComponent(row.id) + "?v=" + encodeURIComponent(row.photo_version) : referencePhoto(row.id),
+    ...(row.photo_version ? {} : {photoCredit:photoCredit(row.id)}),
     ...(row.id.startsWith("acai-cop-") ? { cupuacuPhoto:referencePhoto("cupuaçu") } : {}),
     ...(admin ? { active: !!row.active, stock: row.stock } : {})
   }));
@@ -77,7 +78,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=compra1" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=fotos1" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
