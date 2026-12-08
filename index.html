@@ -45,6 +45,12 @@
   .delivery-quote-options{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
   .delivery-quote-options .pay-option{flex:1;align-items:center;font-size:14px}
   .delivery-quote-result{margin:10px 0 14px;padding:11px 13px;border-radius:10px;background:#f7edf5;color:var(--wine);font-weight:700}
+  .quote-search-row{display:flex;align-items:stretch;gap:8px}
+  .quote-search-row>input,.quote-search-row>.field:first-child{flex:1;min-width:0}
+  .quote-number{width:105px}
+  .quote-search-button{flex:none;padding:0 10px;border:1px solid #e2cada;border-radius:10px;background:#f7edf5;color:var(--wine);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .quote-search-button span{font-size:20px;line-height:1}
+  #quoteSearchStatus:empty{display:none}
   @media(max-width:620px){.header-delivery button{width:100%;justify-content:space-between;font-size:12px}}
   @media(max-width:360px){.pay-grid .pay-option{gap:4px;padding-inline:5px;font-size:11px}.pay-icon{font-size:14px}}
   .menu-toolbar{position:sticky;top:var(--menu-header-height,79px);z-index:21;padding:8px 0 4px;background:#fbf8fb;border-bottom:1px solid var(--line)}

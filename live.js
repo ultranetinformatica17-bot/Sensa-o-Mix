@@ -56,12 +56,22 @@
           <div id="quoteAddressFields">
             <div class="field">
               <label for="quoteNeighborhood">Bairro</label>
-              <input id="quoteNeighborhood" name="neighborhood" list="quoteNeighborhoods" maxlength="80" autocomplete="address-level3" placeholder="Digite ou escolha seu bairro">
+              <div class="quote-search-row">
+                <input id="quoteNeighborhood" name="neighborhood" list="quoteNeighborhoods" maxlength="80" autocomplete="address-level3" placeholder="Digite ou escolha seu bairro">
+                <button class="quote-search-button" id="quoteFindNeighborhood" type="button" aria-label="Pesquisar bairro no mapa" title="Pesquisar bairro no mapa"><span aria-hidden="true">🔍</span> Pesquisar</button>
+              </div>
               <datalist id="quoteNeighborhoods"></datalist>
+              <div id="quoteSearchStatus" class="pin-result" role="status"></div>
             </div>
-            <div class="field">
-              <label for="quoteStreet">Rua e número</label>
-              <input id="quoteStreet" name="street" maxlength="180" autocomplete="street-address" placeholder="Informe se quiser salvar o endereço">
+            <div class="quote-search-row">
+              <div class="field">
+                <label for="quoteStreet">Rua</label>
+                <input id="quoteStreet" name="street" maxlength="155" autocomplete="address-line1" placeholder="Nome da rua">
+              </div>
+              <div class="field quote-number">
+                <label for="quoteNumber">Número</label>
+                <input id="quoteNumber" name="number" maxlength="20" placeholder="Ex. 123">
+              </div>
             </div>
             <div class="map-actions">
               <a class="text-button" id="quoteSearchMap" target="_blank" rel="noopener noreferrer">Pesquisar no Google Maps ↗</a>
@@ -76,25 +86,31 @@
       const form = document.getElementById("deliveryQuoteForm");
       const neighborhood = form.elements.neighborhood;
       const street = form.elements.street;
+      const number = form.elements.number;
+      const findNeighborhood = document.getElementById("quoteFindNeighborhood");
+      const searchStatus = document.getElementById("quoteSearchStatus");
+      const addressValue = () => [street.value.trim(), number.value.trim()].filter(Boolean).join(", ");
       const rates = deliveryRates();
       const rateNames = new Map([...rates.keys()].map(name=>[deliveryKey(name),name]));
       document.getElementById("quoteNeighborhoods").replaceChildren(...Array.from(rates,([name])=>new Option(name,name)));
       neighborhood.value = deliveryPreference.neighborhood || "";
-      street.value = deliveryPreference.address || "";
+      street.value = deliveryPreference.street ?? deliveryPreference.address ?? "";
+      number.value = deliveryPreference.number || "";
       const searchMap = document.getElementById("quoteSearchMap");
       document.getElementById("quoteLocate").onclick = locateMe;
       pickedPoint = deliveryPreference.point || null;
       if (deliveryPreference.fulfillment === "pickup") form.elements.mode.value = "pickup";
-      const result = form.querySelector("[role=status]");
+      const result = form.querySelector(".delivery-quote-result");
       function updateQuote() {
         const pickup = form.elements.mode.value === "pickup";
         document.getElementById("quoteAddressFields").hidden = pickup;
         neighborhood.required = !pickup;
         neighborhood.disabled = pickup;
         street.disabled = pickup;
+        number.disabled = pickup;
         const name = rateNames.get(deliveryKey(neighborhood.value));
         const fee = rates.get(name);
-        const query = [street.value.trim(),neighborhood.value.trim(),store.city].filter(Boolean).join(", ");
+        const query = [addressValue(),neighborhood.value.trim(),store.city].filter(Boolean).join(", ");
         searchMap.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query || "Montes Claros, MG");
         result.textContent = pickup ? "Retirada grátis" + (store.address ? " · " + [store.address,store.area].filter(Boolean).join(" · ") : "") :
           !neighborhood.value.trim() ? "Informe seu bairro para consultar a taxa." :
@@ -111,7 +127,61 @@
         }
         if (!pickup) requestAnimationFrame(()=>map?.invalidateSize());
       }
-      street.addEventListener("input",()=>{ pickedPoint = null; });
+      const clearPoint = () => {
+        pickedPoint = null;
+        document.getElementById("pinResult").textContent = "Toque no mapa ou arraste o marcador para indicar o local.";
+      };
+      for (const field of [neighborhood, street]) field.addEventListener("input", clearPoint);
+      neighborhood.addEventListener("input", () => { searchStatus.textContent = ""; });
+      neighborhood.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          findNeighborhood.click();
+        }
+      });
+      let mapNeighborhoods;
+      findNeighborhood.onclick = async () => {
+        const query = deliveryKey(neighborhood.value);
+        if (!query) {
+          searchStatus.textContent = "Digite o nome do bairro para pesquisar.";
+          neighborhood.focus();
+          return;
+        }
+        if (!map || (store.city && !/^montes claros\b/.test(deliveryKey(store.city)))) {
+          searchStatus.textContent = "Use a busca no Google Maps ou marque o local manualmente.";
+          return;
+        }
+        findNeighborhood.disabled = true;
+        searchStatus.textContent = "Procurando bairro…";
+        try {
+          if (!mapNeighborhoods) {
+            const response = await fetch("/bairros-montes-claros.json");
+            if (!response.ok) throw new Error("Dados do mapa indisponíveis");
+            mapNeighborhoods = (await response.json()).neighborhoods;
+          }
+          if (!form.isConnected || neighborhood.disabled || deliveryKey(neighborhood.value) !== query) return;
+          const exact = mapNeighborhoods.find(([name]) => deliveryKey(name) === query);
+          const matches = exact ? [exact] : mapNeighborhoods.filter(([name]) => deliveryKey(name).startsWith(query));
+          if (matches.length !== 1) {
+            searchStatus.textContent = matches.length ? "Há mais de um resultado. Digite o nome completo do bairro." :
+              "Bairro não encontrado no mapa. Confira o nome ou marque o local manualmente.";
+            return;
+          }
+          const [name, lat, lng] = matches[0];
+          neighborhood.value = rateNames.get(query) || rateNames.get(deliveryKey(name)) || name;
+          clearPoint();
+          map.setView([lat,lng], 15);
+          marker.setLatLng([lat,lng]);
+          map.attributionControl.addAttribution('Bairros: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>');
+          searchStatus.textContent = name + " localizado. Informe a rua e o número e ajuste o ponto da entrega no mapa.";
+          updateQuote();
+          street.focus();
+        } catch {
+          searchStatus.textContent = "A busca está indisponível. Você ainda pode marcar o local manualmente.";
+        } finally {
+          findNeighborhood.disabled = false;
+        }
+      };
       form.oninput = updateQuote;
       form.onchange = updateQuote;
       form.onsubmit = event => {
@@ -119,7 +189,7 @@
         const fulfillment = form.elements.mode.value;
         deliveryPreference = fulfillment === "pickup" ? {...deliveryPreference,fulfillment} : {
           fulfillment,neighborhood:rateNames.get(deliveryKey(neighborhood.value)) || neighborhood.value.trim(),
-          address:street.value.trim(),point:pickedPoint
+          address:addressValue(),street:street.value.trim(),number:number.value.trim(),point:pickedPoint
         };
         try { localStorage.setItem("sm-delivery-preference",JSON.stringify(deliveryPreference)); } catch {}
         renderDeliveryQuote();
