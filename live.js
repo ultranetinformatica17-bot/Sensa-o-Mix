@@ -27,6 +27,53 @@
   const feeLabel = cents => cents === 0 ? "Grátis" : money(cents/100);
   const deliveryKey = value => String(value || "").trim().normalize("NFD")
     .replace(/\p{Diacritic}/gu,"").toLowerCase().replace(/\s+/g," ");
+  const cepDigits = value => String(value || "").replace(/\D/g,"").slice(0,8);
+  const formatCep = digits => digits.replace(/^(\d{5})(\d)/,"$1-$2");
+  const cityKey = value => deliveryKey(value).split(/[,/]|\s+-\s+/)[0].replace(/\s+[a-z]{2}$/,"").trim();
+  let mapNeighborhoods;
+
+  async function findPostalAddress(cep) {
+    const read = url => fetch(url,{signal:AbortSignal.timeout(5000)});
+    let postal = null;
+    try {
+      const response = await read("https://brasilapi.com.br/api/cep/v2/" + cep);
+      if (response.ok) {
+        const {street,neighborhood,city,state,location} = await response.json();
+        const {latitude,longitude} = location?.coordinates || {};
+        const lat = Number(latitude), lng = Number(longitude);
+        const point = latitude && longitude && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? {lat,lng} : null;
+        postal = {street,neighborhood,city,state,point};
+        if (street && neighborhood && city) return postal;
+      }
+    } catch {}
+    try {
+      const response = await read("https://viacep.com.br/ws/" + cep + "/json/");
+      if (!response.ok) throw new Error("CEP indisponível");
+      const data = await response.json();
+      if (data.erro) return postal;
+      return {
+        street:data.logradouro || postal?.street,
+        neighborhood:data.bairro || postal?.neighborhood,
+        city:data.localidade || postal?.city,
+        state:data.uf || postal?.state,
+        point:postal?.point || null
+      };
+    } catch (error) {
+      if (postal) return postal;
+      throw error;
+    }
+  }
+
+  async function neighborhoodMapPoint(neighborhood) {
+    if (!mapNeighborhoods) {
+      const response = await fetch("/bairros-montes-claros.json");
+      if (!response.ok) return null;
+      mapNeighborhoods = (await response.json()).neighborhoods;
+    }
+    const key = deliveryKey(neighborhood).replace(/^bairro\s+/,"");
+    const match = mapNeighborhoods.find(([name]) => deliveryKey(name) === key);
+    return match ? {lat:match[1],lng:match[2]} : null;
+  }
 
   function renderDeliveryQuote() {
     const rates = deliveryRates();
@@ -54,148 +101,162 @@
             <label class="pay-option"><input type="radio" name="mode" value="pickup"> Retirada</label>
           </div>
           <div id="quoteAddressFields">
-            <div class="field">
-              <label for="quoteNeighborhood">Bairro</label>
-              <div class="quote-search-row">
-                <input id="quoteNeighborhood" name="neighborhood" list="quoteNeighborhoods" maxlength="80" autocomplete="address-level3" placeholder="Digite ou escolha seu bairro">
-                <button class="quote-search-button" id="quoteFindNeighborhood" type="button" aria-label="Pesquisar bairro no mapa" title="Pesquisar bairro no mapa"><span aria-hidden="true">🔍</span> Pesquisar</button>
-              </div>
-              <datalist id="quoteNeighborhoods"></datalist>
-              <div id="quoteSearchStatus" class="pin-result" role="status"></div>
-            </div>
             <div class="quote-search-row">
               <div class="field">
-                <label for="quoteStreet">Rua</label>
-                <input id="quoteStreet" name="street" maxlength="155" autocomplete="address-line1" placeholder="Nome da rua">
+                <label for="quoteCep">CEP</label>
+                <div class="quote-search-row">
+                  <input id="quoteCep" name="cep" maxlength="9" inputmode="numeric" autocomplete="postal-code" placeholder="00000-000">
+                  <button class="quote-search-button" id="quoteFindCep" type="button" aria-label="Buscar CEP" title="Buscar CEP"><span aria-hidden="true">🔍</span></button>
+                </div>
               </div>
               <div class="field quote-number">
                 <label for="quoteNumber">Número</label>
                 <input id="quoteNumber" name="number" maxlength="20" placeholder="Ex. 123">
               </div>
             </div>
-            <div class="map-actions">
-              <a class="text-button" id="quoteSearchMap" target="_blank" rel="noopener noreferrer">Pesquisar no Google Maps ↗</a>
-              <button type="button" class="text-button" id="quoteLocate">Usar minha localização</button>
+            <output id="quoteSearchStatus" class="quote-search-status" aria-live="polite"></output>
+            <div id="quoteMapPreview" hidden>
+              <div id="map" aria-label="Localização aproximada do endereço"></div>
+              <p id="quoteMapHint" class="map-hint"></p>
             </div>
-            <div id="map" aria-label="Mapa para marcar o endereço"></div>
-            <div class="pin-result" id="pinResult">Toque no mapa ou arraste o marcador para indicar o local.</div>
           </div>
           <p class="delivery-quote-result" role="status"></p>
           <button type="submit" class="full-btn">Usar no pedido</button>
         </form>`);
       const form = document.getElementById("deliveryQuoteForm");
-      const neighborhood = form.elements.neighborhood;
-      const street = form.elements.street;
+      const cep = form.elements.cep;
       const number = form.elements.number;
-      const findNeighborhood = document.getElementById("quoteFindNeighborhood");
+      const findCep = document.getElementById("quoteFindCep");
       const searchStatus = document.getElementById("quoteSearchStatus");
-      const addressValue = () => [street.value.trim(), number.value.trim()].filter(Boolean).join(", ");
+      const preview = document.getElementById("quoteMapPreview");
+      const mapHint = document.getElementById("quoteMapHint");
+      const result = form.querySelector(".delivery-quote-result");
+      const confirm = form.querySelector('button[type="submit"]');
       const rates = deliveryRates();
       const rateNames = new Map([...rates.keys()].map(name=>[deliveryKey(name),name]));
-      document.getElementById("quoteNeighborhoods").replaceChildren(...Array.from(rates,([name])=>new Option(name,name)));
-      neighborhood.value = deliveryPreference.neighborhood || "";
-      street.value = deliveryPreference.street ?? deliveryPreference.address ?? "";
+      let resolved = deliveryPreference.postal || null;
+      let busy = false;
+      cep.value = formatCep(cepDigits(resolved?.cep));
       number.value = deliveryPreference.number || "";
-      const searchMap = document.getElementById("quoteSearchMap");
-      document.getElementById("quoteLocate").onclick = locateMe;
-      pickedPoint = deliveryPreference.point || null;
       if (deliveryPreference.fulfillment === "pickup") form.elements.mode.value = "pickup";
-      const result = form.querySelector(".delivery-quote-result");
+      pickedPoint = null;
+
       function updateQuote() {
         const pickup = form.elements.mode.value === "pickup";
+        const fee = rates.get(resolved?.neighborhood);
         document.getElementById("quoteAddressFields").hidden = pickup;
-        neighborhood.required = !pickup;
-        neighborhood.disabled = pickup;
-        street.disabled = pickup;
+        cep.disabled = pickup;
         number.disabled = pickup;
-        const name = rateNames.get(deliveryKey(neighborhood.value));
-        const fee = rates.get(name);
-        const query = [addressValue(),neighborhood.value.trim(),store.city].filter(Boolean).join(", ");
-        searchMap.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query || "Montes Claros, MG");
+        number.required = !pickup;
+        findCep.disabled = busy;
+        confirm.disabled = !pickup && (!resolved || !number.value.trim() || (rates.size > 0 && fee == null));
+        result.hidden = !pickup && !resolved;
         result.textContent = pickup ? "Retirada grátis" + (store.address ? " · " + [store.address,store.area].filter(Boolean).join(" · ") : "") :
-          !neighborhood.value.trim() ? "Informe seu bairro para consultar a taxa." :
           !rates.size ? "Taxa a confirmar com a loja." :
-          fee == null ? "Este bairro não tem taxa cadastrada. Escolha um bairro atendido." : "Taxa de entrega · " + feeLabel(fee);
-        neighborhood.setCustomValidity(!pickup && rates.size && neighborhood.value.trim() && !name ? "Escolha um bairro com taxa cadastrada." : "");
-        if (!pickup && !map) {
-          initMap();
-          if (pickedPoint && map) {
-            map.setView(pickedPoint,16);
-            marker.setLatLng(pickedPoint);
-            setPin(pickedPoint);
-          }
-        }
-        if (!pickup) requestAnimationFrame(()=>map?.invalidateSize());
+          fee == null ? "O bairro " + resolved?.neighborhood + " ainda não tem taxa de entrega cadastrada." : "Taxa de entrega · " + feeLabel(fee);
+        if (!pickup && !preview.hidden) requestAnimationFrame(() => map?.invalidateSize());
       }
-      const clearPoint = () => {
-        pickedPoint = null;
-        document.getElementById("pinResult").textContent = "Toque no mapa ou arraste o marcador para indicar o local.";
-      };
-      for (const field of [neighborhood, street]) field.addEventListener("input", clearPoint);
-      neighborhood.addEventListener("input", () => { searchStatus.textContent = ""; });
-      neighborhood.addEventListener("keydown", event => {
+
+      function showPostalAddress() {
+        searchStatus.textContent = resolved ? [resolved.street,resolved.neighborhood,resolved.city].join(" · ") : "";
+        preview.hidden = !resolved?.mapPoint;
+        if (!resolved) return;
+        if (!resolved.mapPoint) {
+          searchStatus.textContent += ". O CEP foi encontrado, mas a localização no mapa está indisponível.";
+          return;
+        }
+        const point = resolved.mapPoint;
+        const zoom = resolved.point ? 16 : 14;
+        mapHint.textContent = resolved.point ? "Localização aproximada do CEP. Confira a rua e o número acima." :
+          "Visão aproximada do bairro. Confira o endereço encontrado acima.";
+        initMap({point,zoom,readOnly:true});
+        if (!map) return;
+        map.setView(point,zoom);
+        marker.setLatLng(point);
+      }
+
+      cep.addEventListener("input", () => {
+        cep.value = formatCep(cepDigits(cep.value));
+        if (resolved?.cep === cepDigits(cep.value)) return;
+        resolved = null;
+        showPostalAddress();
+      });
+      cep.addEventListener("keydown", event => {
         if (event.key === "Enter") {
           event.preventDefault();
-          findNeighborhood.click();
+          findCep.click();
         }
       });
-      let mapNeighborhoods;
-      findNeighborhood.onclick = async () => {
-        const query = deliveryKey(neighborhood.value);
-        if (!query) {
-          searchStatus.textContent = "Digite o nome do bairro para pesquisar.";
-          neighborhood.focus();
+      findCep.onclick = async () => {
+        const digits = cepDigits(cep.value);
+        if (digits.length !== 8) {
+          searchStatus.textContent = "Digite os 8 números do CEP.";
+          cep.focus();
           return;
         }
-        if (!map || (store.city && !/^montes claros\b/.test(deliveryKey(store.city)))) {
-          searchStatus.textContent = "Use a busca no Google Maps ou marque o local manualmente.";
+        if (resolved?.cep === digits) {
+          number.focus();
           return;
         }
-        findNeighborhood.disabled = true;
-        searchStatus.textContent = "Procurando bairro…";
+        busy = true;
+        updateQuote();
+        searchStatus.textContent = "Buscando CEP…";
         try {
-          if (!mapNeighborhoods) {
-            const response = await fetch("/bairros-montes-claros.json");
-            if (!response.ok) throw new Error("Dados do mapa indisponíveis");
-            mapNeighborhoods = (await response.json()).neighborhoods;
-          }
-          if (!form.isConnected || neighborhood.disabled || deliveryKey(neighborhood.value) !== query) return;
-          const exact = mapNeighborhoods.find(([name]) => deliveryKey(name) === query);
-          const matches = exact ? [exact] : mapNeighborhoods.filter(([name]) => deliveryKey(name).startsWith(query));
-          if (matches.length !== 1) {
-            searchStatus.textContent = matches.length ? "Há mais de um resultado. Digite o nome completo do bairro." :
-              "Bairro não encontrado no mapa. Confira o nome ou marque o local manualmente.";
+          const address = await findPostalAddress(digits);
+          const stillSearching = () => cepDigits(cep.value) === digits && !cep.disabled &&
+            form.isConnected && form.closest(".modal-backdrop")?.classList.contains("open");
+          if (!stillSearching()) return;
+          if (!address) {
+            searchStatus.textContent = "CEP não encontrado. Confira os números e tente novamente.";
             return;
           }
-          const [name, lat, lng] = matches[0];
-          neighborhood.value = rateNames.get(query) || rateNames.get(deliveryKey(name)) || name;
-          clearPoint();
-          map.setView([lat,lng], 15);
-          marker.setLatLng([lat,lng]);
-          map.attributionControl.addAttribution('Bairros: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>');
-          searchStatus.textContent = name + " localizado. Informe a rua e o número e ajuste o ponto da entrega no mapa.";
-          updateQuote();
-          street.focus();
+          const storeCity = store.city || "Montes Claros, MG";
+          const storeState = storeCity.match(/(?:[,/]|\s+-)\s*([a-z]{2})$/i)?.[1].toUpperCase();
+          if (cityKey(address.city) !== cityKey(storeCity) || (storeState && address.state && address.state !== storeState)) {
+            searchStatus.textContent = "Este CEP fica fora da cidade atendida pela loja.";
+            return;
+          }
+          if (!address.street || !address.neighborhood) {
+            searchStatus.textContent = "Esse CEP não informa a rua e o bairro. Digite o CEP específico da sua rua.";
+            return;
+          }
+          let mapPoint = address.point;
+          if (!mapPoint && cityKey(address.city) === "montes claros") {
+            mapPoint = await neighborhoodMapPoint(address.neighborhood).catch(() => null);
+            if (!stillSearching()) return;
+          }
+          resolved = {...address,cep:digits,mapPoint,
+            neighborhood:rateNames.get(deliveryKey(address.neighborhood)) || address.neighborhood};
+          showPostalAddress();
+          number.focus();
         } catch {
-          searchStatus.textContent = "A busca está indisponível. Você ainda pode marcar o local manualmente.";
+          searchStatus.textContent = "Não foi possível consultar o CEP agora. Tente novamente.";
         } finally {
-          findNeighborhood.disabled = false;
+          busy = false;
+          if (form.isConnected) updateQuote();
         }
       };
       form.oninput = updateQuote;
-      form.onchange = updateQuote;
+      form.onchange = () => {
+        updateQuote();
+        if (form.elements.mode.value === "delivery" && resolved && !map) showPostalAddress();
+      };
       form.onsubmit = event => {
         event.preventDefault();
+        if (confirm.disabled) return;
         const fulfillment = form.elements.mode.value;
         deliveryPreference = fulfillment === "pickup" ? {...deliveryPreference,fulfillment} : {
-          fulfillment,neighborhood:rateNames.get(deliveryKey(neighborhood.value)) || neighborhood.value.trim(),
-          address:addressValue(),street:street.value.trim(),number:number.value.trim(),point:pickedPoint
+          fulfillment,postal:resolved,neighborhood:resolved.neighborhood,street:resolved.street,number:number.value.trim(),
+          address:[resolved.street,number.value.trim(),resolved.neighborhood,"CEP " + formatCep(resolved.cep)].join(", "),
+          point:null
         };
         try { localStorage.setItem("sm-delivery-preference",JSON.stringify(deliveryPreference)); } catch {}
         renderDeliveryQuote();
         closeModal();
         deliveryQuoteButton.focus();
       };
+      if (!cep.value && deliveryPreference.fulfillment !== "pickup") cep.focus();
+      if (form.elements.mode.value === "delivery") showPostalAddress();
       updateQuote();
     } catch {
       window.toast("Não foi possível consultar as taxas de entrega. Tente novamente.");
