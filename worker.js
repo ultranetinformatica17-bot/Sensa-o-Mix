@@ -116,12 +116,13 @@ async function initCatalog(db) {
 }
 async function readCatalog(db, admin = false) {
   await initCatalog(db);
+  const {shakeFlavors} = await readProfile(db);
   const scope = admin ? "" : "WHERE c.active=1 AND (c.stock IS NULL OR c.stock>0)";
   const rows = await db.prepare(`SELECT c.*,p.updated_at AS photo_version FROM catalog c
     LEFT JOIN product_photos p ON p.product_id=c.id ${scope} ORDER BY c.rowid`).all();
-  return rows.results.map(row => ({
+  return rows.results.filter(row => admin || !optionsFor(row.id,shakeFlavors).unavailable).map(row => ({
     id: row.id, name: row.name, desc: row.description, cat: row.category,
-    price: row.price_cents / 100, icon: row.icon, tag: row.tag, customization:optionsFor(row.id), toppingGroup:toppingGroup(row),
+    price: row.price_cents / 100, icon: row.icon, tag: row.tag, customization:optionsFor(row.id,shakeFlavors), toppingGroup:toppingGroup(row),
     photo: row.photo_version ? "/api/catalog-photo/" + encodeURIComponent(row.id) + "?v=" + encodeURIComponent(row.photo_version) : referencePhoto(row.id),
     ...(row.photo_version ? {} : {photoCredit:photoCredit(row.id)}),
     ...(row.id.startsWith("acai-cop-") ? { cupuacuPhoto:referencePhoto("cupuaçu") } : {}),
@@ -150,7 +151,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=entrega7" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=sabores8" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -224,7 +225,7 @@ async function fetchHandler(request, env, ctx) {
         if (baseQty > 30) return json({error:"Escolha até 30 unidades de " + product.name + "."},409);
         baseQuantities.set(id,baseQty);
         let configured;
-        try { configured = priceItem(item,product,catalog); }
+        try { configured = priceItem(item,product,catalog,store.shakeFlavors); }
         catch (error) { return json({error:error.message},409); }
         for (const [stockId,units] of configured.stock) {
           const totalQty = (quantities.get(stockId) || 0) + qty*units;

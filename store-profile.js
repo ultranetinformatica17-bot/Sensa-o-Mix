@@ -7,11 +7,18 @@ const original = {
   name:"Sensação Mix", address:"Av. Imperatriz Leopoldina, 1235B", area:"Independência", city:"Montes Claros, MG",
   phone:"38999233510", instagram:"https://instagram.com/sorveteriasensacao", facebook:"https://facebook.com/sorveteriasensacao",
   primary:"#461044", accent:"#ffd52f", themed:false, minimumCents:1000, acceptingOrders:true,
-  heroGreeting:"", heroTitle:"", heroPromotion:"", deliveryRates:[]
+  heroGreeting:"", heroTitle:"", heroPromotion:"", deliveryRates:[], shakeFlavors:["Abacaxi ao vinho"]
 };
 
 export const neighborhoodKey = value => String(value || "").trim().normalize("NFD")
   .replace(/\p{Diacritic}/gu,"").toLowerCase().replace(/\s+/g," ");
+
+function normalizeFlavors(values) {
+  if (!Array.isArray(values) || values.length > 40) return null;
+  const names = values.map(value => typeof value === "string" ? value.trim().replace(/\s+/g," ") : "");
+  if (names.some(name=>!name || name.length > 60) || new Set(names.map(neighborhoodKey)).size !== names.length) return null;
+  return names;
+}
 
 function normalizeDeliveryRates(rates) {
   if (!Array.isArray(rates) || rates.length > 250) return null;
@@ -76,6 +83,8 @@ export async function saveProfile(request, db, json, readJson) {
   const minimumCents = input.minimumCents ?? current.minimumCents;
   const deliveryRates = input.deliveryRates === undefined ? current.deliveryRates : normalizeDeliveryRates(input.deliveryRates);
   if (!deliveryRates) return json({error:"Confira os nomes e as taxas dos bairros. Cada bairro deve aparecer uma vez."},400);
+  const shakeFlavors = input.shakeFlavors === undefined ? current.shakeFlavors : normalizeFlavors(input.shakeFlavors);
+  if (!shakeFlavors) return json({error:"Confira os sabores do milk-shake. Use um sabor por linha, sem repetir."},400);
   const acceptingOrders = input.acceptingOrders ?? current.acceptingOrders;
   const heroGreeting = String(input.heroGreeting ?? current.heroGreeting).trim();
   const heroTitle = String(input.heroTitle ?? current.heroTitle).trim();
@@ -106,7 +115,7 @@ export async function saveProfile(request, db, json, readJson) {
     }
   }
   const profile = JSON.stringify({name,address,area,city,phone,instagram,facebook,primary,accent,minimumCents,acceptingOrders,
-    heroGreeting,heroTitle,heroPromotion,deliveryRates,
+    heroGreeting,heroTitle,heroPromotion,deliveryRates,shakeFlavors,
     themed:primary.toLowerCase() !== original.primary || accent.toLowerCase() !== original.accent || !!logoData || input.customLogo === true});
   if (logoData === undefined) {
     await db.prepare(`INSERT INTO store_profile(slot,profile) VALUES(1,?)

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./painel.css?v=pedidos4">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=1"></script>
-  <script src="./painel.js?v=entrega7" defer></script>
+  <script src="./painel.js?v=sabores8" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -135,10 +135,26 @@
           <form id="store-settings">
             <label class="check"><input name="acceptingOrders" type="checkbox"> Aceitar novos pedidos</label>
             <label>Pedido mínimo em reais<input name="minimum" type="number" min="0" max="5000" step="0.01" required></label>
-            <label>Taxas de entrega por bairro
-              <textarea name="deliveryRates" rows="6" maxlength="23000" placeholder="Independência = 5,00&#10;Centro = 7,00"></textarea>
+            <fieldset>
+              <legend>Taxas de entrega por bairro</legend>
+              <div class="two-cols">
+                <label>Bairro<select id="delivery-neighborhood"><option value="">Selecione um bairro</option></select></label>
+                <label>Taxa em reais<input id="delivery-rate" type="text" inputmode="decimal" maxlength="8" placeholder="0,00"></label>
+              </div>
+              <label id="new-neighborhood-label" hidden>Nome do bairro<input id="new-neighborhood" maxlength="80"></label>
+              <button id="add-delivery-rate" type="button" class="secondary">Adicionar ou atualizar taxa</button>
+              <button id="remove-delivery-rate" type="button" class="secondary" disabled>Remover taxa</button>
+              <p id="delivery-rate-status" class="status-message" role="status"></p>
+              <details>
+                <summary>Ver ou editar todas as taxas cadastradas</summary>
+                <label>Taxas cadastradas<textarea name="deliveryRates" rows="6" maxlength="23000"></textarea></label>
+              </details>
+              <small>Use 0,00 para entrega grátis. Clique em Salvar configurações para publicar as mudanças.</small>
+            </fieldset>
+            <label>Sabores disponíveis de milk-shake
+              <textarea name="shakeFlavors" rows="5" maxlength="2500" placeholder="Um sabor por linha"></textarea>
             </label>
-            <small>Digite um bairro por linha no formato “Bairro = valor”. Use 0,00 para entrega grátis. Quando houver taxas cadastradas, o cliente poderá escolher os bairros desta lista.</small>
+            <small>Digite um sabor por linha. Remova os sabores indisponíveis. Com a lista vazia, o milk-shake fica oculto do cardápio.</small>
             <label>Saudação da tela inicial<input name="heroGreeting" maxlength="120" placeholder="Ex.: Seja bem-vindo à nossa loja!"></label>
             <label>Título da tela inicial<input name="heroTitle" maxlength="85" placeholder="Seu momento mais gostoso"></label>
             <label>Promoção do dia<input name="heroPromotion" maxlength="100" placeholder="Ex.: Hoje, combo de 2 açaís por R$ 30"></label>

@@ -102,6 +102,77 @@ async function refresh() {
 
 const storeForm = id("store-settings");
 const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent","heroGreeting","heroTitle","heroPromotion"];
+const montesClarosNeighborhoods = [
+  "Acácias","Alcides Rabelo","Alice Maia","Amazonas","Antônio Pimenta","Aparecida","Augusta Mota","Bela Paisagem","Bela Vista",
+  "Canelas","Canelas II","Cândida Câmara","Carmelo","Centro","Chácara Ceres","Cidade Nova","Cidade Santa Maria","Clarice Athayde Vieira",
+  "Cohab Santos Dumont","Distrito Industrial","Edgar Pereira","Esplanada do Aeroporto","Floresta","Funcionários","Guarujá","Ibituruna",
+  "Independência","Interlagos","Jaraguá","Jaraguá I","Jaraguá II","Jaraguá III","Jardim Alegre","Jardim América","Jardim Brasil",
+  "Jardim Eldorado","Jardim Liberdade","Jardim Niemeyer","Jardim Panorama I","Jardim Panorama II","Jardim Primavera","Jardim São Geraldo",
+  "Jardim São Luís","JK","Major Prates","Maracanã","Melo","Monte Carmelo I","Monte Carmelo II","Morada do Parque","Morada do Sol",
+  "Morrinhos","Nova América","Nova Suíça","Novo Horizonte","Parque Pampulha","Planalto","Portal dos Ipês","Raul José Pereira",
+  "Raul Lourenço","Renascença","Roxo Verde","Santa Cecília","Santa Laura","Santa Lúcia II","Santa Rita","Santo Inácio","Santos Reis",
+  "São Bento","São Geraldo","São João","São José","São Judas","São Lucas","Sumaré","Tancredo Neves","Todos os Santos","Universitário",
+  "Vera Cruz","Vila Aliança","Vila Atlântida","Vila Guilhermina","Vila Oliveira","Vila Real","Vila Regina","Vila Tupã","Village do Lago","Village do Lago II"
+];
+const neighborhoodPicker = id("delivery-neighborhood");
+const rateInput = id("delivery-rate");
+const customNeighborhood = id("new-neighborhood");
+const rateField = storeForm.elements.deliveryRates;
+const otherNeighborhood = "__other__";
+const deliveryRateLine = rate => rate.neighborhood + " = " + (rate.cents / 100).toFixed(2).replace(".",",");
+
+function parseDeliveryRates(value) {
+  return value.split(/\r?\n/).flatMap((line,index) => {
+    if (!line.trim()) return [];
+    const match = /^([^=]+)=\s*(\d+(?:[,.]\d{1,2})?)\s*$/.exec(line);
+    if (!match || !match[1].trim() || Number(match[2].replace(",",".")) > 500) {
+      throw new Error("Confira a linha " + (index+1) + " das taxas. Use Bairro = 5,00.");
+    }
+    return [{neighborhood:match[1].trim(),cents:Math.round(Number(match[2].replace(",","."))*100)}];
+  });
+}
+function refreshNeighborhoods(rates, selected = "") {
+  const known = new Map(rates.map(rate=>[normalized(rate.neighborhood),rate.neighborhood]));
+  if (normalized(storeForm.elements.city.value).startsWith("montes claros")) {
+    for (const name of montesClarosNeighborhoods) if (!known.has(normalized(name))) known.set(normalized(name),name);
+  }
+  const names = [...known.values()].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  neighborhoodPicker.replaceChildren(new Option("Selecione um bairro",""),
+    ...names.map(name=>new Option(name,name)),new Option("Outro bairro…",otherNeighborhood));
+  neighborhoodPicker.value = selected;
+  showSelectedNeighborhood(rates);
+}
+function showSelectedNeighborhood(rates) {
+  const isOther = neighborhoodPicker.value === otherNeighborhood;
+  id("new-neighborhood-label").hidden = !isOther;
+  const current = rates.find(rate=>normalized(rate.neighborhood) === normalized(neighborhoodPicker.value));
+  rateInput.value = current ? (current.cents/100).toFixed(2).replace(".",",") : "";
+  id("remove-delivery-rate").disabled = !current;
+}
+function updateNeighborhoodRate(remove = false) {
+  const message = id("delivery-rate-status");
+  try {
+    const rates = parseDeliveryRates(rateField.value);
+    const name = (neighborhoodPicker.value === otherNeighborhood ? customNeighborhood.value : neighborhoodPicker.value).trim();
+    if (!name || /[=\r\n]/.test(name)) throw new Error("Escolha ou informe o bairro.");
+    const updated = rates.filter(rate=>normalized(rate.neighborhood)!==normalized(name));
+    if (!remove) updated.push(...parseDeliveryRates(name + " = " + rateInput.value));
+    rateField.value = updated.map(deliveryRateLine).join("\n");
+    customNeighborhood.value = "";
+    refreshNeighborhoods(updated,remove ? "" : name);
+    message.textContent = remove ? "Taxa removida. Salve as configurações para publicar." : "Taxa atualizada. Salve as configurações para publicar.";
+  } catch(error) { message.textContent = error.message; }
+}
+neighborhoodPicker.onchange = () => {
+  try { showSelectedNeighborhood(parseDeliveryRates(rateField.value)); }
+  catch (error) { id("delivery-rate-status").textContent = error.message; }
+};
+id("add-delivery-rate").onclick = () => updateNeighborhoodRate();
+id("remove-delivery-rate").onclick = () => updateNeighborhoodRate(true);
+rateField.onchange = storeForm.elements.city.onchange = () => {
+  try { refreshNeighborhoods(parseDeliveryRates(rateField.value)); }
+  catch (error) { id("delivery-rate-status").textContent = error.message; }
+};
 let pendingLogo, customLogo;
 let readingLogo = false;
 function renderStoreSettings(profile) {
@@ -109,8 +180,10 @@ function renderStoreSettings(profile) {
   customLogo = profile.customLogo;
   for (const name of storeFields) storeForm.elements[name].value = profile[name];
   storeForm.elements.minimum.value = (profile.minimumCents / 100).toFixed(2);
-  storeForm.elements.deliveryRates.value = (profile.deliveryRates || []).map(rate =>
-    rate.neighborhood + " = " + (rate.cents / 100).toFixed(2).replace(".",",")).join("\n");
+  rateField.value = (profile.deliveryRates || []).map(deliveryRateLine).join("\n");
+  refreshNeighborhoods(profile.deliveryRates || []);
+  id("delivery-rate-status").textContent = "";
+  storeForm.elements.shakeFlavors.value = (profile.shakeFlavors || ["Abacaxi ao vinho"]).join("\n");
   storeForm.elements.acceptingOrders.checked = profile.acceptingOrders;
   renderAvailability(profile.acceptingOrders);
   id("store-logo-preview").src = profile.logo;
@@ -194,14 +267,10 @@ storeForm.onsubmit = async event => {
   try {
     const fields = new FormData(storeForm);
     const body = Object.fromEntries(storeFields.map(name => [name,fields.get(name)]));
-    const deliveryRates = String(fields.get("deliveryRates") || "").split(/\r?\n/).flatMap((line,index) => {
-      if (!line.trim()) return [];
-      const match = /^([^=]+)=\s*(\d+(?:[,.]\d{1,2})?)\s*$/.exec(line);
-      if (!match) throw new Error("Taxas de entrega: confira a linha " + (index+1) + ". Use Bairro = 5,00.");
-      return [{neighborhood:match[1].trim(),cents:Math.round(Number(match[2].replace(",","."))*100)}];
-    });
+    const deliveryRates = parseDeliveryRates(String(fields.get("deliveryRates") || ""));
+    const shakeFlavors = String(fields.get("shakeFlavors") || "").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
     const profile = await request("store-profile",{method:"PUT",body:{...body,logoData:pendingLogo,customLogo,
-      minimumCents:Math.round(Number(fields.get("minimum"))*100), acceptingOrders:fields.has("acceptingOrders"),deliveryRates}});
+      minimumCents:Math.round(Number(fields.get("minimum"))*100), acceptingOrders:fields.has("acceptingOrders"),deliveryRates,shakeFlavors}});
     renderStoreSettings(profile);
     window.applyStoreProfile?.(profile);
     notify("Configurações publicadas no cardápio.");

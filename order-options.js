@@ -1,16 +1,18 @@
 const fruits = new Set(["extra-morango","extra-abacaxi","extra-kiwi","extra-banana","extra-cereja","extra-manga"]);
 export const toppingGroup = product => product.category !== "Adicionais" ? "" : fruits.has(product.id) ? "fruit" : "extra";
 
-export function optionsFor(id) {
+export function optionsFor(id, shakeFlavors = ["Abacaxi ao vinho"]) {
   if (/^acai-(?:cop|tig)-\d+$/.test(id) || id === "acai-1l") return {choice:"Base",values:["Açaí","Cupuaçu"],toppings:true};
-  if (/^shake-\d+$/.test(id)) return {choice:"Sabor",values:["Abacaxi ao vinho"],defaultChoice:"Abacaxi ao vinho"};
+  if (/^shake-\d+$/.test(id)) return {choice:"Sabor",values:shakeFlavors,
+    defaultChoice:shakeFlavors.length === 1 ? shakeFlavors[0] : undefined, unavailable:shakeFlavors.length === 0};
   if (/^promo-sens-/.test(id)) return {choice:"Fruta",values:["Morango","Kiwi"]};
   if (/^dog[5689]$/.test(id)) return {choice:"Requeijão",values:["Catupiry","Cheddar"]};
   return {};
 }
 
-export function priceItem(item, product, catalog) {
-  const rule = product.category === "Adicionais" ? {} : optionsFor(product.id);
+export function priceItem(item, product, catalog, shakeFlavors) {
+  const rule = product.category === "Adicionais" ? {} : optionsFor(product.id,shakeFlavors);
+  if (rule.unavailable) throw new Error("O milk-shake está sem sabores disponíveis.");
   const chosen = String(item.choice || rule.defaultChoice || "");
   if (rule.values && !rule.values.includes(chosen)) {
     throw new Error("Escolha " + rule.choice.toLowerCase() + " para " + product.name + ".");
