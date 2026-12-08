@@ -264,7 +264,7 @@
         if (!current) cart.splice(i, 1);
         else cart[i] = { ...cart[i], ...current, ...itemSummary(cart[i],current) };
       }
-      saveCart(); renderCart(); renderCartCount(); renderPromos(); renderProducts(); renderCategories();
+      saveCart(); renderCart(); renderCartCount(); renderProducts();
     }).finally(() => { catalogRequest = null; });
     return catalogRequest;
   }

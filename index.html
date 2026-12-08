@@ -36,6 +36,17 @@
   .pay-grid .pay-option:has(input:focus-visible){outline:2px solid var(--wine);outline-offset:2px}
   .pay-icon{font-size:16px;line-height:1}.pix-icon{color:#127e6e}
   @media(max-width:360px){.pay-grid .pay-option{gap:4px;padding-inline:5px;font-size:11px}.pay-icon{font-size:14px}}
+  .menu-toolbar{position:sticky;top:var(--menu-header-height,79px);z-index:21;padding:8px 0 4px;background:#fbf8fb;border-bottom:1px solid var(--line)}
+  .menu-toolbar .filters{margin:0 0 6px}
+  .menu-toolbar .search{max-width:27rem}
+  .menu-toolbar .category-strip[hidden]{display:none}
+  .menu-toolbar .cat-pill{display:block;flex:none;padding:7px 13px}
+  .menu-toolbar .cat-pill[aria-current="location"]{background:var(--plum);color:#fff;border-color:var(--plum)}
+  .menu-toolbar .cat-pill:focus-visible{outline:2px solid var(--wine);outline-offset:-3px}
+  #menu,#cardapio,#inicio{scroll-margin-top:calc(var(--menu-header-height,79px) + 12px)}
+  #productSections>.menu-block{scroll-margin-top:calc(var(--menu-header-height,79px) + var(--menu-toolbar-height,102px) + 10px)}
+  @media(max-width:620px){.menu-toolbar{top:var(--menu-header-height,67px)}.menu-toolbar .search{max-width:none}.menu-toolbar .cat-pill{padding:7px 12px}}
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=1"></script>
@@ -53,12 +64,12 @@
 
   <main class="main wrap" id="menu">
     <p class="store-order-info" id="store-order-info" aria-live="polite"></p><div class="delivery-bar"><div class="delivery-place"><span class="pin">⌖</span><span><strong id="deliveryTitle">Onde vamos entregar?</strong><small id="deliverySubtitle">Informe seu endereço para conferir a entrega</small></span></div><button class="text-button" id="openLocation">Adicionar endereço</button></div>
-    <section id="promocoes"><div class="section-title"><div><h2>Combos que dão água na boca</h2><p>Ofertas especiais de <span data-store-name>Sensação Mix</span></p></div><a href="#hotdog" class="link">Ver cardápio</a></div>
-      <div class="promo-grid" id="promoGrid"></div>
-    </section>
-    <section class="menu-block" id="acai"><div class="section-title"><div><h2>Cardápio</h2><p>Escolha seus favoritos e adicione à sacola</p></div></div>
-      <div class="filters"><div class="search"><span>⌕</span><input id="search" placeholder="Buscar no cardápio" aria-label="Buscar produtos"></div></div>
-      <div class="category-strip" id="categoryStrip"></div>
+    <section id="cardapio">
+      <div class="section-title"><div><h2>Cardápio</h2><p>Escolha seus favoritos e adicione à sacola</p></div></div>
+      <div class="menu-toolbar" id="menuToolbar">
+        <div class="filters"><div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Buscar no cardápio" aria-label="Buscar produtos"></div></div>
+        <nav class="category-strip" id="categoryStrip" aria-label="Categorias do cardápio"></nav>
+      </div>
       <div id="productSections"></div>
     </section>
   </main>
@@ -123,7 +134,7 @@
     ];
     const extras=[['Granola',2],['Bis preto',3],['Bis branco',3],['Leite condensado',3],['Leite em pó',3],['Amendoim',2],['Confete',3],['Granulado',2],['Mousse de maracujá',3],['Raspas de chocolate branco',2.5],['Raspas de chocolate preto',2.5],['Nutella',5],['Chantilly',3],['Mousse de morango',3],['Ovomaltine',3],['Sorvete (bola)',4],['Coberturas',2],['Canudinho de baunilha',2],['Chocobol',3],['Morango',3],['Abacaxi',2],['Kiwi',3],['Banana',3],['Cereja',1.5],['Manga',3]];
     extras.forEach(([name,price])=>products.push({id:'extra-'+String(name).toLowerCase().replace(/[^a-z0-9]+/g,'-'),name:'Adicional · '+name,desc:'Adicione ao seu açaí ou sobremesa.',price,cat:'Adicionais',icon:'🍫'}));
-    const money=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let cart=JSON.parse(localStorage.getItem('sm-cart')||'[]');let currentCategory='Todos';let map=null,marker=null,pickedPoint=null;window.getPickedPoint=()=>pickedPoint;
+    const money=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let cart=JSON.parse(localStorage.getItem('sm-cart')||'[]');let map=null,marker=null,pickedPoint=null;window.getPickedPoint=()=>pickedPoint;
     function saveCart(){localStorage.setItem('sm-cart',JSON.stringify(cart));renderCartCount()}
     function renderCartCount(){const count=cart.reduce((a,x)=>a+x.qty,0);document.getElementById('cartCount').textContent=count;document.getElementById('mobileCount').textContent=count+' '+(count===1?'item':'itens')}
     function addItem(p){const found=cart.find(x=>x.id===p.id);if(found)found.qty++;else cart.push({...p,qty:1});saveCart();renderCart();toast('Adicionado à sacola')}
@@ -133,36 +144,121 @@
     function photoFileChanged(e){const file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){toast('Escolha um arquivo de imagem');return}const reader=new FileReader();reader.onload=()=>{const img=new Image();img.onload=()=>{const scale=Math.min(1,720/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);pendingPhoto=canvas.toDataURL('image/jpeg',.8);document.getElementById('photoPreview').innerHTML=`<img src="${pendingPhoto}" alt="Prévia da foto">`;document.getElementById('photoHint').textContent='Foto pronta para salvar nesta prévia.';document.getElementById('savePhoto').disabled=false};img.src=reader.result};reader.readAsDataURL(file)}
     function saveProductPhoto(){if(!pendingPhoto)return;const id=document.getElementById('photoProduct').value,photos=JSON.parse(localStorage.getItem('sm-product-photos')||'{}');photos[id]=pendingPhoto;localStorage.setItem('sm-product-photos',JSON.stringify(photos));pendingPhoto=null;renderProducts();photoProductChanged();toast('Foto salva neste navegador')}
     function removeProductPhoto(){const id=document.getElementById('photoProduct').value,photos=JSON.parse(localStorage.getItem('sm-product-photos')||'{}');delete photos[id];localStorage.setItem('sm-product-photos',JSON.stringify(photos));pendingPhoto=null;renderProducts();photoProductChanged();toast('Foto removida')}
-    function renderPromos(){document.getElementById('promoGrid').innerHTML=promos.map(p=>`<article class="promo"><div class="promo-copy"><span class="promo-tag">${esc(p.tag)}</span><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p><span class="price-now">${money(p.price)}</span></div><div class="promo-image">${productPhoto(p)}</div><button class="add-btn" aria-label="Adicionar ${esc(p.name)}" onclick="addPromo('${p.id}')" style="position:absolute;right:18px;bottom:14px;z-index:3;background:#ffb900;color:#2d082c">+</button></article>`).join('')}
-    function addPromo(id){const p=promos.find(x=>x.id===id);addItem({...p,cat:'Promoções'})}
-    const menuSections = {
-      'Açaí':['acai','🍧','Açaí ou cupuaçu, do seu jeito'],
-      'Promoção de açaí':['promocao-acai','🍇','Combos de açaí'],
-      'Vitamina de açaí':['vitamina-acai','🥤',''],
-      'Milk-shake':['milkshake','🥤','Escolha o tamanho e aproveite'],
-      'Hot dogs':['hotdog','🌭','Hot dogs feitos na hora'],
-      'Combos de hot dog':['combos-hot-dog','🌭','Combos com refrigerante'],
-      'Bebidas':['bebidas','🥤',''],
-      'Bomboniere':['bomboniere','🍬',''],
-      'Sorvetes':['sorvetes','🍦',''],
-      'Adicionais':['adicionais','🍫','Complemente seu açaí e sobremesa']
-    };
-    function renderCategories(){
-      const cats=['Todos',...Object.keys(menuSections)];
-      document.getElementById('categoryStrip').innerHTML=cats.map(c=>`<button type="button" class="cat-pill ${currentCategory===c?'active':''}" aria-pressed="${currentCategory===c}" onclick="setCategory('${c}')">${c}</button>`).join('');
+
+    const menuSections = [
+      {id:"promocoes",name:"Promoção de açaí",icon:"🍇",subtitle:"Combos de açaí",matches:product=>/^promo-(trad|sens)-/.test(product.id)},
+      {id:"acai",name:"Açaí",icon:"🍧",subtitle:"Açaí ou cupuaçu, do seu jeito"},
+      {id:"vitamina-acai",name:"Vitamina de açaí",icon:"🥤"},
+      {id:"milkshake",name:"Milk-shake",icon:"🥤",subtitle:"Escolha o tamanho e aproveite"},
+      {id:"hotdog",name:"Hot dogs",icon:"🌭",subtitle:"Hot dogs feitos na hora"},
+      {id:"combos-hot-dog",name:"Combos de hot dog",icon:"🌭",subtitle:"Combos com refrigerante",matches:product=>product.id.startsWith("combo-dog")},
+      {id:"outras-promocoes",name:"Outras promoções",icon:"✨",matches:product=>!/^promo-(trad|sens)-|^combo-dog/.test(product.id)},
+      {id:"bebidas",name:"Bebidas",icon:"🥤"},
+      {id:"bomboniere",name:"Bomboniere",icon:"🍬"},
+      {id:"sorvetes",name:"Sorvetes",icon:"🍦"},
+      {id:"adicionais",name:"Adicionais",icon:"🍫",subtitle:"Complemente seu açaí e sobremesa"}
+    ];
+    const storefrontHeader = document.querySelector(".header");
+    const menuToolbar = document.getElementById("menuToolbar");
+    const categoryStrip = document.getElementById("categoryStrip");
+    const productSections = document.getElementById("productSections");
+    const categorySearch = document.getElementById("search");
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const normalizeSearch = value => value.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
+    let categoryFrame = 0;
+    let activeCategory = "";
+    let categoryMarkup = "";
+    let initialCategory = menuSections.find(section=>"#" + section.id === location.hash)?.id;
+
+    function updateActiveCategory() {
+      categoryFrame = 0;
+      const marker = storefrontHeader.offsetHeight + menuToolbar.offsetHeight + 22;
+      let current = "cardapio";
+      for (const section of productSections.children) {
+        if (!section.id || section.getBoundingClientRect().top > marker) break;
+        current = section.id;
+      }
+      if (current === activeCategory) return;
+      activeCategory = current;
+      const previous = categoryStrip.querySelector("[aria-current]");
+      previous?.removeAttribute("aria-current");
+      const currentLink = categoryStrip.querySelector('[href="#' + current + '"]');
+      if (!currentLink) return;
+      currentLink.setAttribute("aria-current","location");
+      const strip = categoryStrip.getBoundingClientRect();
+      const link = currentLink.getBoundingClientRect();
+      if (link.left < strip.left || link.right > strip.right) {
+        categoryStrip.scrollTo({
+          left:categoryStrip.scrollLeft + link.left - strip.left - (strip.width - link.width)/2,
+          behavior:reduceMotion.matches ? "instant" : "smooth"
+        });
+      }
     }
-    function setCategory(cat){
-      currentCategory=cat;
-      renderCategories();
-      renderProducts();
-      if(menuSections[cat]) document.getElementById(menuSections[cat][0])?.scrollIntoView({behavior:'smooth',block:'start'});
+    function scheduleCategoryUpdate() {
+      if (!categoryFrame) categoryFrame = requestAnimationFrame(updateActiveCategory);
     }
-    function categoryProducts(cat){
-      if(cat==='Promoção de açaí') return promos.filter(p=>/^promo-(trad|sens)-/.test(p.id));
-      if(cat==='Combos de hot dog') return promos.filter(p=>p.id.startsWith('combo-dog'));
-      return (window.menuCards?.(products)||products).filter(p=>p.cat===cat);
+    function measureMenu() {
+      const root = document.documentElement;
+      root.style.setProperty("--menu-header-height", storefrontHeader.offsetHeight + "px");
+      root.style.setProperty("--menu-toolbar-height", menuToolbar.offsetHeight + "px");
+      scheduleCategoryUpdate();
     }
-    function renderProducts(){const q=document.getElementById('search').value.trim().toLowerCase();const cats=currentCategory==='Todos'?Object.keys(menuSections).filter(cat=>q||!['Promoção de açaí','Combos de hot dog'].includes(cat)):[currentCategory];const html=cats.map(cat=>{if(cat==='Sorvetes'&&!products.some(p=>p.cat===cat))return (!q||'sorvetes self-service'.includes(q))?`<section class="menu-block" id="sorvetes"><div class="section-title"><div><h2>🍦 Sorvetes self-service</h2><p>Sirva-se com seus sabores favoritos</p></div></div><div class="promo" style="min-height:110px"><div class="promo-copy"><span class="promo-tag">Na loja</span><h3>Monte sua sobremesa</h3><p>O cardápio enviado não informa o preço por peso. Consulte o valor no atendimento.</p></div><span class="promo-emoji">🍦</span></div></section>`:'';let list=categoryProducts(cat).filter(p=>!q||(p.name+' '+p.desc).toLowerCase().includes(q));if(!list.length)return '';const [id,icon,subtitle]=menuSections[cat];return `<section class="menu-block" id="${id}"><div class="section-title"><div><h2>${icon} ${cat}</h2>${subtitle?'<p>'+subtitle+'</p>':''}</div></div><div class="products">${list.map(p=>`<article class="product-card"><div class="product-art ${p.hot?'hot':p.cat==='Bebidas'?'drink':''}">${productPhoto(p)}</div><div class="product-content"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p><div class="product-bottom"><span class="product-price">${p.from?'A partir de ':''}${money(p.price)}</span><button class="add-btn" aria-label="Adicionar ${esc(p.name)}" onclick="addProduct('${p.id}')">+</button></div></div></article>`).join('')}</div></section>`}).join('');document.getElementById('productSections').innerHTML=html||'<div class="empty-state">Não encontrei produtos com esse nome.</div>'}
+    const menuSizes = new ResizeObserver(measureMenu);
+    menuSizes.observe(storefrontHeader);
+    menuSizes.observe(menuToolbar);
+    window.addEventListener("scroll",scheduleCategoryUpdate,{passive:true});
+    window.addEventListener("resize",scheduleCategoryUpdate);
+
+    categoryStrip.addEventListener("click",event => {
+      const link = event.target.closest("a");
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const section = document.getElementById(link.hash.slice(1));
+      if (!section) return;
+      event.preventDefault();
+      initialCategory = "";
+      section.scrollIntoView({behavior:"instant",block:"start"});
+      history.replaceState(null,"",link.hash);
+      scheduleCategoryUpdate();
+    });
+
+    function renderPromotionCard(product) {
+      return `<article class="promo"><div class="promo-copy"><span class="promo-tag">${esc(product.tag)}</span><h3>${esc(product.name)}</h3><p>${esc(product.desc)}</p><span class="price-now">${money(product.price)}</span></div><div class="promo-image">${productPhoto(product)}</div><button class="add-btn" aria-label="Adicionar ${esc(product.name)}" onclick="addProduct('${product.id}')" style="position:absolute;right:18px;bottom:14px;z-index:3;background:#ffb900;color:#2d082c">+</button></article>`;
+    }
+    function renderProductCard(product) {
+      return `<article class="product-card"><div class="product-art ${product.hot?'hot':product.cat==='Bebidas'?'drink':''}">${productPhoto(product)}</div><div class="product-content"><h3>${esc(product.name)}</h3><p>${esc(product.desc)}</p><div class="product-bottom"><span class="product-price">${product.from?'A partir de ':''}${money(product.price)}</span><button class="add-btn" aria-label="Adicionar ${esc(product.name)}" onclick="addProduct('${product.id}')">+</button></div></div></article>`;
+    }
+    function renderProducts() {
+      const query = normalizeSearch(categorySearch.value.trim());
+      const matchesSearch = product => !query || normalizeSearch(product.name + " " + product.desc).includes(query);
+      const availableCards = window.menuCards?.(products) || products;
+      const displayed = [];
+      const sections = menuSections.map(section => {
+        const list = (section.matches ? promos.filter(section.matches) : availableCards.filter(product=>product.cat===section.name)).filter(matchesSearch);
+        const selfService = section.id === "sorvetes" && !availableCards.some(product=>product.cat===section.name) &&
+          (!query || "sorvetes self-service".includes(query));
+        if (!list.length && !selfService) return "";
+        displayed.push(section);
+        const body = selfService
+          ? '<div class="promo" style="min-height:110px"><div class="promo-copy"><span class="promo-tag">Na loja</span><h3>Monte sua sobremesa</h3><p>Consulte o preço por peso no atendimento.</p></div><span class="promo-emoji">🍦</span></div>'
+          : `<div class="${section.matches?'promo-grid':'products'}">${list.map(section.matches?renderPromotionCard:renderProductCard).join("")}</div>`;
+        return `<section class="menu-block" id="${section.id}"><div class="section-title"><div><h2>${section.icon} ${selfService?'Sorvetes self-service':section.name}</h2>${section.subtitle?'<p>'+section.subtitle+'</p>':''}</div></div>${body}</section>`;
+      });
+      productSections.innerHTML = sections.join("") || '<div class="empty-state">Nenhum produto encontrado.</div>';
+      const links = displayed.length ? [{id:"cardapio",name:"Todos"}, ...displayed] : [];
+      const navigation = links.map(section=>`<a class="cat-pill" href="#${section.id}">${section.name}</a>`).join("");
+      if (categoryMarkup !== navigation) {
+        categoryStrip.innerHTML = navigation;
+        categoryMarkup = navigation;
+        activeCategory = "";
+      }
+      categoryStrip.hidden = !links.length;
+      const initialSection = initialCategory && document.getElementById(initialCategory);
+      if (initialSection) {
+        initialCategory = "";
+        requestAnimationFrame(() => initialSection.scrollIntoView({behavior:"instant",block:"start"}));
+      }
+      scheduleCategoryUpdate();
+    }
     function addProduct(id){const item=[...products,...promos].find(p=>p.id===id);if(item)addItem(item)}
     function renderCart(){const list=document.getElementById('cartList');if(!cart.length){list.innerHTML='<div class="cart-empty"><div style="font-size:44px">🛍️</div><strong>Sua sacola está vazia</strong><p>Escolha algo gostoso no cardápio.</p></div>'}else list.innerHTML=cart.map((p,i)=>`<div class="cart-item"><div><strong>${esc(p.name)}</strong><small>${esc(p.desc)}</small>${p.options?.length?'<ul class="cart-options">'+p.options.map(option=>'<li>'+esc(option)+'</li>').join('')+'</ul>':''}<div class="qty cart-controls"><button onclick="changeQty(${i},-1)">−</button><b>${p.qty}</b><button onclick="changeQty(${i},1)">+</button><button class="text-button" style="width:auto" onclick="window.editCartItem?.(${i})">Editar item</button></div></div><div class="cart-item-end"><button type="button" class="trash-button" onclick="removeItem(${i})" aria-label="Excluir ${esc(p.name)} da sacola" title="Excluir item"><span aria-hidden="true">&#128465;&#65038;</span></button><span class="line-price">${money(p.price*p.qty)}</span></div></div>`).join('');const total=cart.reduce((a,x)=>a+x.price*x.qty,0);document.getElementById('cartTotal').textContent=money(total);document.getElementById('checkoutBtn').disabled=!cart.length;document.getElementById('checkoutBtn').style.opacity=cart.length?1:.55}
     function changeQty(i,d){if(!cart[i]||cart[i].qty+d>30)return;cart[i].qty+=d;if(cart[i].qty<1)cart.splice(i,1);saveCart();renderCart()}function removeItem(i){cart.splice(i,1);saveCart();renderCart()}
@@ -187,8 +283,8 @@
     function openDemoAdmin(){const orders=JSON.parse(localStorage.getItem('sm-orders')||'[]');const body=orders.length?orders.map(o=>`<article class="cart-item"><div><strong>#${esc(o.id)} — ${esc(o.customer.name)}</strong><small>${esc(o.customer.phone)} · ${o.fulfillment==='delivery'?'Delivery':'Retirada'} · ${esc(o.payment)}</small><small>${o.items.map(i=>esc(i.qty)+'× '+esc(i.name)).join(', ')}</small><small>${esc(o.address)}${o.reference?' · '+esc(o.reference):''}</small><div class="qty"><button onclick="changeStatus('${esc(o.id)}',-1)"><</button><b>${esc(o.status)}</b><button onclick="changeStatus('${esc(o.id)}',1)">></button><span class="line-price">${money(o.total)}</span></div></div></article>`).join(''):'<div class="cart-empty">Nenhum pedido salvo nesta prévia.<p>Os pedidos reais entrarão aqui quando o Cloudflare estiver conectado.</p></div>';const options=[...products,...promos].map(p=>`<option value="${p.id}">${esc(p.name)} — ${esc(p.cat||p.tag)}</option>`).join('');openModal('Painel da loja — prévia',`<div class="modal-body"><div class="notice">Este painel é demonstrativo. Os pedidos ficam salvos apenas neste navegador.</div><section class="photo-manager"><h3>Fotos do cardápio</h3><p>Selecione um produto e escolha uma foto do computador. A prévia fica salva neste navegador.</p><label for="photoProduct">Produto</label><select id="photoProduct">${options}</select><div class="photo-tools"><div class="photo-preview" id="photoPreview"><span>📷</span></div><div class="photo-actions"><input id="photoInput" type="file" accept="image/*"><small id="photoHint">Escolha uma foto no computador para este produto.</small><button id="savePhoto" class="full-btn" disabled>Salvar foto</button><button id="removePhoto" class="text-button" type="button">Remover foto</button></div></div></section><h3>Pedidos de demonstração</h3>${body}</div>`);document.getElementById('photoProduct').addEventListener('change',photoProductChanged);document.getElementById('photoInput').addEventListener('change',photoFileChanged);document.getElementById('savePhoto').onclick=saveProductPhoto;document.getElementById('removePhoto').onclick=removeProductPhoto;photoProductChanged()}
     function changeStatus(id,d){const orders=JSON.parse(localStorage.getItem('sm-orders')||'[]');const o=orders.find(x=>x.id===id);if(o){let i=statuses.indexOf(o.status);o.status=statuses[Math.max(0,Math.min(statuses.length-1,i+d))];localStorage.setItem('sm-orders',JSON.stringify(orders));openDemoAdmin()}}
     function toast(msg){let el=document.getElementById('toast');if(!el){el=document.createElement('div');el.id='toast';el.style.cssText='position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:#2d082c;color:white;padding:11px 16px;border-radius:12px;z-index:120;box-shadow:0 8px 30px #0003;font-size:13px;font-weight:700';document.body.appendChild(el)}el.textContent=msg;el.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',2000)}
-    document.getElementById('openCart').onclick=openCart;document.getElementById('mobileCart').onclick=openCart;document.getElementById('closeCart').onclick=closeCart;document.getElementById('drawerBackdrop').addEventListener('click',e=>{if(e.target.id==='drawerBackdrop')closeCart()});document.getElementById('checkoutBtn').onclick=checkout;document.getElementById('closeModal').onclick=closeModal;document.getElementById('modalBackdrop').addEventListener('click',e=>{if(e.target.id==='modalBackdrop')closeModal()});document.getElementById('openLocation').onclick=locationModal;document.getElementById('heroPromos').onclick=()=>document.getElementById('promocoes').scrollIntoView({behavior:'smooth'});document.getElementById('search').addEventListener('input',renderProducts);
-    renderPromos();renderCategories();renderProducts();renderCartCount();renderCart();const savedAddress=JSON.parse(localStorage.getItem('sm-address')||'null');if(savedAddress){document.getElementById('deliveryTitle').textContent=savedAddress.address;document.getElementById('deliverySubtitle').textContent=savedAddress.point?`Ponto no mapa: ${savedAddress.point.lat}, ${savedAddress.point.lng}`:'Endereço salvo neste navegador'}
+    document.getElementById('openCart').onclick=openCart;document.getElementById('mobileCart').onclick=openCart;document.getElementById('closeCart').onclick=closeCart;document.getElementById('drawerBackdrop').addEventListener('click',e=>{if(e.target.id==='drawerBackdrop')closeCart()});document.getElementById('checkoutBtn').onclick=checkout;document.getElementById('closeModal').onclick=closeModal;document.getElementById('modalBackdrop').addEventListener('click',e=>{if(e.target.id==='modalBackdrop')closeModal()});document.getElementById('openLocation').onclick=locationModal;document.getElementById('heroPromos').onclick=()=>(document.getElementById('promocoes')||document.getElementById('combos-hot-dog')||document.getElementById('cardapio')).scrollIntoView();categorySearch.addEventListener('input',()=>{initialCategory='';renderProducts();document.getElementById('cardapio').scrollIntoView({behavior:'instant'})});
+    renderProducts();renderCartCount();renderCart();const savedAddress=JSON.parse(localStorage.getItem('sm-address')||'null');if(savedAddress){document.getElementById('deliveryTitle').textContent=savedAddress.address;document.getElementById('deliverySubtitle').textContent=savedAddress.point?`Ponto no mapa: ${savedAddress.point.lat}, ${savedAddress.point.lng}`:'Endereço salvo neste navegador'}
   </script>
 </body>
 </html>
