@@ -35,6 +35,17 @@
   .pay-grid .pay-option input{position:absolute;inline-size:1px;block-size:1px;opacity:0}
   .pay-grid .pay-option:has(input:focus-visible){outline:2px solid var(--wine);outline-offset:2px}
   .pay-icon{font-size:16px;line-height:1}.pix-icon{color:#127e6e}
+  .header-delivery{display:flex;align-items:center;justify-content:flex-start;padding:0 0 8px}
+  .header-delivery button{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:34px;padding:5px 12px;border:1px solid #ffffff48;border-radius:9px;background:#ffffff0e;color:#fff;font-size:13px;text-align:left}
+  .header-delivery button:hover{background:#ffffff1c}
+  .header-delivery button:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
+  .header-delivery:has(button[hidden]){display:none}
+  .header-delivery strong{font-size:inherit}
+  #delivery-quote-hint{color:#f7df99;white-space:normal}
+  .delivery-quote-options{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .delivery-quote-options .pay-option{flex:1;align-items:center;font-size:14px}
+  .delivery-quote-result{margin:10px 0 14px;padding:11px 13px;border-radius:10px;background:#f7edf5;color:var(--wine);font-weight:700}
+  @media(max-width:620px){.header-delivery button{width:100%;justify-content:space-between;font-size:12px}}
   @media(max-width:360px){.pay-grid .pay-option{gap:4px;padding-inline:5px;font-size:11px}.pay-icon{font-size:14px}}
   .menu-toolbar{position:sticky;top:var(--menu-header-height,79px);z-index:21;padding:8px 0 4px;background:#fbf8fb;border-bottom:1px solid var(--line)}
   .menu-toolbar .filters{margin:0 0 6px}
@@ -57,6 +68,10 @@
     <a class="brand" href="#inicio" aria-label="Sensação Mix, início"><span class="logo-frame"><img src="./logo-sensacao-mix.webp" alt="Sensação Mix"></span></a>
     <nav class="nav"><a href="#promocoes">Promoções</a><a href="#acai">Açaí</a><a href="#hotdog">Hot dogs</a><a href="#bebidas">Bebidas</a></nav>
     <div class="head-actions"><a class="login-btn" href="./painel">Login</a><a class="login-btn" href="./conta">Pedidos</a><button class="cart-btn" id="openCart">Sacola <span class="cart-count" id="cartCount">0</span></button></div>
+  </div><div class="wrap header-delivery">
+    <button id="openDeliveryQuote" type="button" aria-haspopup="dialog" hidden>
+      <strong>📍 Calcular taxa de entrega</strong><span id="delivery-quote-hint"></span>
+    </button>
   </div></header>
 
   <section class="hero" id="inicio"><div class="wrap"><div class="hero-card"><div class="hero-copy"><span class="eyebrow">Um sabor pra chamar de seu</span><h1>Seu momento<br>mais <em>gostoso</em></h1><p>Açaí bem montado, sorvetes e hot dogs caprichados. Escolha seus favoritos e peça sem complicação.</p><div class="cta-row"><a class="primary-btn" href="#menu">Ver cardápio <span>↓</span></a><button class="secondary-btn" id="heroPromos">✨ Combos em promoção</button></div></div><div class="hero-art"><span class="orb one"></span><span class="orb two"></span><span class="fruit f1">🌴</span><span class="fruit f2">🍓</span><div class="hero-logo"><img src="./logo-sensacao-mix.webp" alt=""></div><div class="hero-ribbon">Feito com carinho!</div></div></div></div></section>

@@ -18,14 +18,84 @@
   readCustomer().catch(() => {});
   const storeSettings = window.storeProfile || Promise.resolve({});
   const closedMessage = "A loja está fechada no momento. Você poderá fazer seu pedido assim que ela reabrir.";
+  const deliveryQuoteButton = document.getElementById("openDeliveryQuote");
+  let deliveryPreference = {};
+  try { deliveryPreference = JSON.parse(localStorage.getItem("sm-delivery-preference") || "{}") || {}; } catch {}
   let store = {};
   let storeStateRequest;
+  const deliveryRates = () => new Map((store.deliveryRates || []).map(rate=>[rate.neighborhood,rate.cents]));
+  const feeLabel = cents => cents === 0 ? "Grátis" : money(cents/100);
+
+  function renderDeliveryQuote() {
+    const rates = deliveryRates();
+    const hint = document.getElementById("delivery-quote-hint");
+    if (deliveryPreference.fulfillment === "pickup") hint.textContent = "Retirada • grátis";
+    else if (rates.has(deliveryPreference.neighborhood)) {
+      hint.textContent = deliveryPreference.neighborhood + " • " + feeLabel(rates.get(deliveryPreference.neighborhood));
+    } else {
+      const fees = [...rates.values()];
+      hint.textContent = fees.length ? "A partir de " + money(Math.min(...fees)/100) : "Consultar bairro";
+    }
+    deliveryQuoteButton.hidden = false;
+  }
+
+  deliveryQuoteButton.onclick = async () => {
+    deliveryQuoteButton.disabled = true;
+    try {
+      await storeSettings;
+      await refreshStoreOrderState();
+      closeCart();
+      window.openModal("Calcular taxa de entrega",`
+        <form id="deliveryQuoteForm">
+          <div class="delivery-quote-options" role="group" aria-label="Como deseja receber?">
+            <label class="pay-option"><input type="radio" name="mode" value="delivery" checked> Entrega</label>
+            <label class="pay-option"><input type="radio" name="mode" value="pickup"> Retirada</label>
+          </div>
+          <div class="field" id="quoteNeighborhoodField">
+            <label for="quoteNeighborhood">Bairro</label><select id="quoteNeighborhood" name="neighborhood"></select>
+          </div>
+          <p class="delivery-quote-result" role="status"></p>
+          <button type="submit" class="full-btn">Usar no pedido</button>
+        </form>`);
+      const form = document.getElementById("deliveryQuoteForm");
+      const neighborhood = form.elements.neighborhood;
+      const rates = deliveryRates();
+      neighborhood.replaceChildren(new Option("Selecione seu bairro",""),...Array.from(rates,([name])=>new Option(name,name)));
+      if (rates.has(deliveryPreference.neighborhood)) neighborhood.value = deliveryPreference.neighborhood;
+      if (deliveryPreference.fulfillment === "pickup") form.elements.mode.value = "pickup";
+      const result = form.querySelector("[role=status]");
+      function updateQuote() {
+        const pickup = form.elements.mode.value === "pickup";
+        document.getElementById("quoteNeighborhoodField").hidden = pickup || !rates.size;
+        neighborhood.required = !pickup && rates.size > 0;
+        neighborhood.disabled = !neighborhood.required;
+        const fee = rates.get(neighborhood.value);
+        result.textContent = pickup ? "Retirada grátis" + (store.address ? " · " + [store.address,store.area].filter(Boolean).join(" · ") : "") :
+          !rates.size ? "Consulte a loja para confirmar a taxa de entrega." :
+          fee == null ? "Selecione um bairro para ver a taxa." : "Taxa de entrega · " + feeLabel(fee);
+      }
+      form.onchange = updateQuote;
+      form.onsubmit = event => {
+        event.preventDefault();
+        const fulfillment = form.elements.mode.value;
+        deliveryPreference = {fulfillment,neighborhood:fulfillment === "delivery" ? neighborhood.value : ""};
+        try { localStorage.setItem("sm-delivery-preference",JSON.stringify(deliveryPreference)); } catch {}
+        renderDeliveryQuote();
+        closeModal();
+        deliveryQuoteButton.focus();
+      };
+      updateQuote();
+    } catch {
+      window.toast("Não foi possível consultar as taxas de entrega. Tente novamente.");
+    } finally { deliveryQuoteButton.disabled = false; }
+  };
   function renderStoreOrderState() {
     const details = document.getElementById("store-order-info");
     const closed = store.acceptingOrders === false;
     details.dataset.closed = String(closed);
     details.textContent = closed ? closedMessage : ["Aceitando pedidos",
       store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
+    renderDeliveryQuote();
     renderCart();
   }
   function refreshStoreOrderState() {
@@ -342,10 +412,12 @@
 
     function fillRates() {
       const chosen = neighborhood.value;
-      rates = new Map((store.deliveryRates || []).map(rate=>[rate.neighborhood,rate.cents]));
+      rates = deliveryRates();
       neighborhood.replaceChildren(new Option("Selecione seu bairro",""),...Array.from(rates,([name])=>new Option(name,name)));
       const segments = address.value.split(/[,;–—]/).map(normalize);
-      neighborhood.value = rates.has(chosen) ? chosen : [...rates.keys()].find(name=>segments.includes(normalize(name))) || "";
+      const inferred = [...rates.keys()].find(name=>segments.includes(normalize(name)));
+      neighborhood.value = rates.has(chosen) ? chosen :
+        inferred || (rates.has(deliveryPreference.neighborhood) ? deliveryPreference.neighborhood : "");
       update();
     }
 
@@ -436,6 +508,11 @@
     }
     catch (error) { window.toast(error.message); return; }
     oldCheckout();
+    const receiving = document.getElementById("fulfillment");
+    if (receiving && deliveryPreference.fulfillment === "pickup") {
+      receiving.value = "pickup";
+      receiving.dispatchEvent(new Event("change"));
+    }
     const notice = document.querySelector("#checkoutForm .notice");
     const button = document.querySelector('#checkoutForm button[type="submit"]');
     if (!button) return;
