@@ -49,14 +49,22 @@ const toppings = {
   "extra-kiwi":["5/50","Kiwifruit_slices_(green).jpg",250,"Fumikas Sagisavas","cc0"],
   "extra-banana":["4/4c","Bananas.jpg",330,"Steve Hopson","by-sa/2.5"],
   "extra-cereja":["b/bb","Cherry_Stella444.jpg",250,"Benjamint444, edição de Fir0002","by-sa/3.0"],
-  "extra-manga":["2/2c","Mango_Slice.jpg",330,"Jitesh Saini","by-sa/4.0"]
+  "extra-manga":["2/2c","Mango_Slice.jpg",330,"Jitesh Saini","by-sa/4.0"],
+  "extra-chocobol":["4/4c","2020-05-03_10_07_38_A_sample_of_General_Mills_Cocoa_Puffs_cereal_in_the_Franklin_Farm_section_of_Oak_Hill,_Fairfax_County,_Virginia.jpg",0,"Famartin (foto ilustrativa de cereal de chocolate)","by-sa/4.0"]
+};
+const bisBranco = {
+  url:"https://images.ctfassets.net/9wzqgqfw9lfu/6GRdkpGhZVWK7WMwIzTj9i/82452560e8c7f1a29603cfc1b4353541/4_1.jpg?fm=webp&q=80&w=400",
+  source:"https://bis.com.br/bis/products/bis-branco/",
+  author:"Lacta / Mondelēz International"
 };
 export function photoCredit(id) {
+  if (id === "extra-bis-branco") return {source:bisBranco.source,author:bisBranco.author};
   if (!Object.hasOwn(toppings,id)) return null;
   const [,file,,author,license] = toppings[id];
   return {author,license,source:"https://commons.wikimedia.org/wiki/File:" + encodeURIComponent(file)};
 }
 export function referencePhoto(id) {
+  if (id === "extra-bis-branco") return bisBranco.url;
   if (Object.hasOwn(toppings,id)) {
     const [path,file,width] = toppings[id];
     const name = encodeURIComponent(file);

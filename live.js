@@ -88,12 +88,19 @@
       const licenseUrl = license === "cc0" ? "https://creativecommons.org/publicdomain/zero/1.0/"
         : license === "public-domain" ? "https://creativecommons.org/publicdomain/mark/1.0/"
         : "https://creativecommons.org/licenses/" + license + "/";
-      const licenseName = license === "public-domain" ? "Domínio público" : license === "cc0" ? "CC0" : "CC " + license.replace("/", " ").toUpperCase();
+      const licenseName = license === "public-domain" ? "Domínio público" : license === "cc0" ? "CC0" : license && "CC " + license.replace("/", " ").toUpperCase();
       return '<li><a href="' + safe(source) + '" target="_blank" rel="noopener">' + safe(toppingName(product)) +
-        '</a> · ' + safe(author) + ' · <a href="' + safe(licenseUrl) + '" target="_blank" rel="noopener">' + safe(licenseName) + '</a></li>';
+        '</a> · ' + safe(author) + (licenseName ? ' · <a href="' + safe(licenseUrl) + '" target="_blank" rel="noopener">' + safe(licenseName) + '</a>' : '') + '</li>';
     }).join("");
   }
   const sizeName = product => product.id === "acai-1l" ? "1 litro" : (product.name.match(/\d+\s*ml/i)?.[0] || product.name);
+
+  function quantityControl(label,field,min,max) {
+    return '<div class="quantity-stepper" role="group" aria-label="' + safe(label) + '" data-min="' + min + '" data-max="' + max + '">' +
+      '<button type="button" data-step="-1" aria-label="Diminuir ' + safe(label) + '">−</button>' +
+      '<span data-count aria-live="polite">' + min + '</span>' + field +
+      '<button type="button" data-step="1" aria-label="Aumentar ' + safe(label) + '">+</button></div>';
+  }
 
   function configureItem(id,index) {
     const existing = Number.isInteger(index) ? cart[index] : null;
@@ -108,10 +115,10 @@
       const entries = toppings.filter(addon => addon.toppingGroup === key);
       return entries.length ? '<fieldset class="compose-group" data-limit="' + limit + '"><legend>' + title +
         '</legend><p class="small-note">Opcional. Escolha até ' + limit + '.</p>' + entries.map(addon =>
-          '<label class="compose-addon">' + (addon.photo ? '<span class="addon-photo" aria-hidden="true">' + window.productPhoto(addon) + '</span>' : '') +
+          '<div class="compose-addon">' + (addon.photo ? '<span class="addon-photo" aria-hidden="true">' + window.productPhoto(addon) + '</span>' : '') +
           '<span class="addon-description">' + safe(toppingName(addon)) + '<small> + ' + money(addon.price) +
-          '</small></span><input type="number" min="0" max="' + limit + '" value="0" aria-label="Quantidade de ' + safe(toppingName(addon)) +
-          '" data-addon="' + safe(addon.id) + '"></label>').join("") + '</fieldset>' : "";
+          '</small></span>' + quantityControl(toppingName(addon), '<input type="hidden" value="0" data-addon="' + safe(addon.id) + '">',0,limit) +
+          '</div>').join("") + '</fieldset>' : "";
     };
     window.openModal(family?.name || choices[0].name,
       '<form id="compose-item">' + (choices[0].photo ? '<div class="compose-photo">' + window.productPhoto(choices[0]) + '</div>' : '') +
@@ -123,7 +130,7 @@
         rule.values.map(value=>'<option value="' + safe(value) + '">' + safe(value) + '</option>').join("") + '</select></label>' : '') +
       group("extra","Adicionais",20) + group("fruit","Frutas",6) +
       '<label class="field">Observação do item<textarea name="note" maxlength="180" placeholder="Ex.: sem cebola"></textarea></label>' +
-      '<label class="field">Quantidade<input name="qty" type="number" min="1" max="30" required value="1"></label>' +
+      '<div class="field">Quantidade' + quantityControl("quantidade do item",'<input name="qty" type="hidden" value="1">',1,30) + '</div>' +
       '<div class="total-row"><span>Total do item</span><strong id="compose-total"></strong></div>' +
       '<p id="compose-error" class="small-note" role="alert"></p><button type="submit" class="full-btn">' +
       (existing ? "Salvar alterações" : "Adicionar à sacola") + '</button></form>');
@@ -148,7 +155,23 @@
       });
       return {addons,invalid,choice:form.elements.choice?.value || "",note:form.elements.note.value.trim(),qty:Number(form.elements.qty.value)};
     }
+    const groupCount = group => Array.from(group.querySelectorAll("[data-addon]")).reduce((sum,field) => sum + Number(field.value),0);
+    form.onclick = event => {
+      const button = event.target.closest("[data-step]");
+      if (!button || button.getAttribute("aria-disabled") === "true") return;
+      const field = button.closest(".quantity-stepper").querySelector("input");
+      field.value = Number(field.value) + Number(button.dataset.step);
+      form.oninput();
+    };
     form.oninput = () => {
+      const groupsAtLimit = new Set([...form.querySelectorAll("[data-limit]")].filter(group => groupCount(group) >= Number(group.dataset.limit)));
+      for (const stepper of form.querySelectorAll(".quantity-stepper")) {
+        const count = Number(stepper.querySelector("input").value);
+        const display = stepper.querySelector("[data-count]");
+        if (display.textContent !== String(count)) display.textContent = count;
+        stepper.querySelector('[data-step="-1"]').setAttribute("aria-disabled", count <= Number(stepper.dataset.min));
+        stepper.querySelector('[data-step="1"]').setAttribute("aria-disabled", count >= Number(stepper.dataset.max) || groupsAtLimit.has(stepper.closest("[data-limit]")));
+      }
       const product = available.get(form.elements.sku.value);
       const selected = readSelection();
       const total = product && itemSummary(selected,product).price * selected.qty;
