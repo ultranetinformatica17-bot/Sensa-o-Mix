@@ -16,6 +16,13 @@ export async function readProfile(db) {
     ? "/api/loja/logo?v=" + encodeURIComponent(row.logo_version) : "/logo-sensacao-mix.webp",customLogo:!!row?.logo_version};
 }
 
+export async function setOrderAvailability(db, acceptingOrders) {
+  await db.prepare(`INSERT INTO store_profile(slot,profile) VALUES(1,?)
+    ON CONFLICT(slot) DO UPDATE SET profile=json_set(store_profile.profile,'$.acceptingOrders',json(excluded.profile -> '$.acceptingOrders'))`)
+    .bind(JSON.stringify({acceptingOrders})).run();
+  return readProfile(db);
+}
+
 export async function readLogo(db) {
   const row = await db.prepare("SELECT logo_data FROM store_profile WHERE slot=1").first();
   const match = /^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(row?.logo_data || "");

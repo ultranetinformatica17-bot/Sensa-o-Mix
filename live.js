@@ -18,17 +18,31 @@
   readCustomer().catch(() => {});
   const storeSettings = window.storeProfile || Promise.resolve({});
   let store = {};
+  function renderStoreOrderState() {
+    const details = document.getElementById("store-order-info");
+    details.textContent = [store.acceptingOrders === false ? "Loja fechada" : "Aceitando pedidos",
+      store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
+    renderCart();
+  }
+  async function refreshStoreOrderState() {
+    const response = await api("/loja");
+    if (!response.ok) throw new Error("Não foi possível consultar se a loja está aberta. Tente novamente.");
+    const {acceptingOrders,minimumCents} = await response.json();
+    store = {...store,acceptingOrders,minimumCents};
+    renderStoreOrderState();
+  }
   storeSettings.then(profile => {
     store = profile;
     const greeting = document.querySelector(".hero .eyebrow");
     if (greeting && (store.heroGreeting || store.welcome)) greeting.textContent = store.heroGreeting || store.welcome;
     if (store.heroTitle) document.querySelector(".hero h1").textContent = store.heroTitle;
     if (store.heroPromotion) document.querySelector(".hero-ribbon").textContent = store.heroPromotion;
-    const details = document.getElementById("store-order-info");
-    details.textContent = [store.acceptingOrders === false ? "Loja fechada" : "Aceitando pedidos",
-      store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
-    renderCart();
+    renderStoreOrderState();
   });
+  const syncStore = () => { if (!document.hidden) refreshStoreOrderState().catch(() => {}); };
+  document.addEventListener("visibilitychange",syncStore);
+  for (const id of ["openCart","mobileCart"]) document.getElementById(id)?.addEventListener("click",syncStore);
+  setInterval(syncStore,30000);
   window.productPhoto = product => product.photo
     ? '<img class="product-photo" src="' + safe(product.photo) + '" alt="' + safe(product.name) + '" data-placeholder="' +
       safe(product.icon || "") + '" referrerpolicy="no-referrer" loading="lazy">'
@@ -327,6 +341,7 @@
     let profile;
     try {
       await storeSettings;
+      await refreshStoreOrderState();
       const warning = cartWarning();
       if (warning) { openCart(); window.toast(warning); return; }
       profile = await readCustomer();
@@ -385,6 +400,14 @@
     if (button) { button.disabled = true; button.textContent = "Enviando pedido…"; }
     try {
       const response = await post("/orders", payload), data = await response.json();
+      if (data.closed) {
+        store.acceptingOrders = false;
+        renderStoreOrderState();
+        closeModal();
+        openCart();
+        window.toast(data.error);
+        return;
+      }
       if (response.status === 401 && payload.useAccount) {
         location.assign("./conta.html?voltar=pedido");
         return;

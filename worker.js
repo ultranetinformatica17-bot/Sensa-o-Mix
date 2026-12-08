@@ -2,10 +2,66 @@ import { DEFAULT_PRODUCTS, MENUME_PRODUCTS } from "./catalog-defaults.js";
 import { printSchema, adminPrint, agentPrint } from "./printing.js";
 import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
 import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
-import { profileSchema, readProfile, readLogo, saveProfile } from "./store-profile.js";
+import { profileSchema, readProfile, readLogo, saveProfile, setOrderAvailability } from "./store-profile.js";
 import { optionsFor, toppingGroup, priceItem } from "./order-options.js";
 import { referencePhoto, photoCredit } from "./catalog-photos.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
+const localDay = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"});
+const accentVariants = {a:"aáàâãäÁÀÂÃÄ",e:"eéèêëÉÈÊË",i:"iíìîïÍÌÎÏ",o:"oóòôõöÓÒÔÕÖ",u:"uúùûüÚÙÛÜ",c:"cçÇ"};
+function orderSearchPattern(query) {
+  const plain = query.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
+  return "*" + [...plain].map(char => {
+    if (Object.hasOwn(accentVariants,char)) return "[" + accentVariants[char] + "]";
+    return "*?[]".includes(char) ? "[" + char + "]" : char;
+  }).join("") + "*";
+}
+async function listAdminOrders(db, params) {
+  const scope = params.get("scope");
+  const conditions = [];
+  const args = [];
+  const paginated = scope === "today" || scope === "history";
+  let stats = {};
+  if (paginated) {
+    const start = new Date(localDay.format(new Date()) + "T00:00:00-03:00");
+    const boundary = start.toISOString();
+    if (scope === "today") {
+      const end = new Date(start.getTime() + 86400000).toISOString();
+      conditions.push("o.created_at >= ? AND o.created_at < ?");
+      args.push(boundary,end);
+      const counts = await db.prepare("SELECT status,COUNT(*) AS count FROM orders WHERE created_at >= ? AND created_at < ? GROUP BY status")
+        .bind(boundary,end).all();
+      stats = Object.fromEntries(counts.results.map(row => [row.status,row.count]));
+    } else {
+      conditions.push("o.created_at < ?");
+      args.push(boundary);
+    }
+    const status = params.get("status");
+    if (ORDER_STATUSES.includes(status)) {
+      conditions.push("o.status=?");
+      args.push(status);
+    }
+    const query = (params.get("q") || "").trim().slice(0,120);
+    if (query) {
+      const phone = /^[+()\d .-]+$/.test(query) ? query.replace(/\D/g,"").replace(/^55(?=\d{10,11}$)/,"") : query;
+      conditions.push("(lower(o.customer_name) GLOB ? OR instr(lower(o.id),?) > 0 OR instr(o.customer_phone,?) > 0)");
+      args.push(orderSearchPattern(query),query.toLowerCase().replace(/^#/,"") || query,phone || query);
+    }
+  }
+  const page = Math.max(0,Math.min(100000,Number.parseInt(params.get("page"),10) || 0));
+  const limit = paginated ? 50 : 200;
+  const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+  const rows = await db.prepare(`SELECT o.*,(SELECT j.state FROM print_jobs j WHERE j.order_id=o.id
+    ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1) AS print_state FROM orders o ${where}
+    ORDER BY o.created_at DESC,o.id DESC LIMIT ? OFFSET ?`)
+    .bind(...args,limit + Number(paginated),paginated ? page*limit : 0).all();
+  const orders = rows.results.slice(0,limit).map(row => ({
+    id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at, printState: row.print_state,
+    customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,
+    address: row.address, reference: row.reference, point: JSON.parse(row.point_json || "null"),
+    payment: row.payment, note: row.note, items: JSON.parse(row.items_json)
+  }));
+  return paginated ? {orders,stats,hasMore:rows.results.length > limit} : orders;
+}
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
@@ -92,7 +148,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=cardapio3" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=pedidos4" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -132,7 +188,7 @@ async function fetchHandler(request, env, ctx) {
       const requested = Array.isArray(input.items) ? input.items : [];
       if (!requested.length || requested.length > 40) return json({error:"Confira os itens da sacola."}, 400);
       const store = await readProfile(env.DB);
-      if (!store.acceptingOrders) return json({error:"A loja está fechada para novos pedidos."}, 400);
+      if (!store.acceptingOrders) return json({error:"A loja está fechada para novos pedidos.",closed:true}, 400);
       await initCatalog(env.DB);
       const ids = [...new Set(requested.flatMap(item => [item?.id,...(Array.isArray(item?.addons) ? item.addons.slice(0,26) : [])])
         .filter(id => typeof id === "string" && id.length <= 80))];
@@ -183,7 +239,8 @@ async function fetchHandler(request, env, ctx) {
         await env.DB.batch([
           ...updateStock,
           env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now),
-          env.DB.prepare("INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)")
+          env.DB.prepare(`INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,CASE WHEN (SELECT json_extract(profile,'$.acceptingOrders') FROM store_profile WHERE slot=1)=0 THEN NULL ELSE ? END,?,NULL)`)
             .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), cents, "Recebido", now),
           ...(account ? [env.DB.prepare("INSERT INTO customer_order_access(order_id,account_id,created_at) VALUES(?,?,?)").bind(id,account.id,now)] : []),
           ...(input.whatsappConsent === true ? [
@@ -192,6 +249,9 @@ async function fetchHandler(request, env, ctx) {
           ] : [])
         ]);
       } catch (error) {
+        if (/NOT NULL constraint failed: orders\.status/i.test(String(error))) {
+          return json({error:"A loja está fechada para novos pedidos.",closed:true}, 409);
+        }
         if (/CHECK constraint/i.test(String(error))) return json({error:"O estoque ou o preço mudou. Revise a sacola."}, 409);
         throw error;
       }
@@ -220,6 +280,11 @@ async function fetchHandler(request, env, ctx) {
       if (url.pathname === "/api/admin/store-profile") {
         if (request.method === "GET") return json(await readProfile(env.DB));
         if (request.method === "PUT") return saveProfile(request,env.DB,json,readJson);
+      }
+      if (url.pathname === "/api/admin/store-availability" && request.method === "PATCH") {
+        const {acceptingOrders} = await readJson(request,500);
+        if (typeof acceptingOrders !== "boolean") return json({error:"Informe se a loja está aberta."},400);
+        return json(await setOrderAvailability(env.DB,acceptingOrders));
       }
       const printResponse = await adminPrint(request, env.DB, url.pathname, json, readJson);
       if (printResponse) return printResponse;
@@ -298,14 +363,7 @@ async function fetchHandler(request, env, ctx) {
         }
       }
       if (url.pathname === "/api/admin/orders" && request.method === "GET") {
-        const rows = await env.DB.prepare(`SELECT o.*,(SELECT j.state FROM print_jobs j WHERE j.order_id=o.id
-          ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1) AS print_state FROM orders o ORDER BY o.created_at DESC LIMIT 200`).all();
-        return json((rows.results || []).map(row => ({
-          id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at, printState: row.print_state,
-          customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,
-          address: row.address, reference: row.reference, point: JSON.parse(row.point_json || "null"),
-          payment: row.payment, note: row.note, items: JSON.parse(row.items_json)
-        })));
+        return json(await listAdminOrders(env.DB,url.searchParams));
       }
       if (url.pathname === "/api/admin/status" && request.method === "PATCH") {
         const input = await readJson(request, 5000);

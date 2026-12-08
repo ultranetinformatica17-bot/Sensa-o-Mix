@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Painel da loja | Sensação Mix</title>
-  <link rel="stylesheet" href="./painel.css">
+  <link rel="stylesheet" href="./painel.css?v=pedidos4">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=1"></script>
-  <script src="./painel.js?v=cardapio3" defer></script>
+  <script src="./painel.js?v=pedidos4" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -46,12 +46,25 @@
       <p id="status-message" class="status-message" role="status"></p>
 
       <section id="orders-view" aria-labelledby="heading" hidden>
+        <div class="surface store-switch">
+          <span id="order-store-status" role="status">Consultando funcionamento…</span>
+          <button type="button" class="secondary" id="toggle-store" disabled>Abrir ou fechar loja</button>
+        </div>
+        <div class="order-tabs" role="group" aria-label="Período dos pedidos">
+          <button type="button" class="secondary" data-scope="today" aria-pressed="true">Hoje</button>
+          <button type="button" class="secondary" data-scope="history" aria-pressed="false">Histórico</button>
+        </div>
         <div id="order-stats" class="stats"></div>
         <div class="toolbar">
-          <label>Buscar pedido<input id="order-search" type="search" placeholder="Nome, telefone ou código"></label>
+          <label>Buscar por cliente ou pedido<input id="order-search" type="search" placeholder="Nome, telefone ou código" maxlength="120"></label>
           <label>Status<select id="order-filter"><option value="">Todos</option></select></label>
         </div>
         <div id="order-list" class="order-list"></div>
+        <nav id="order-pages" class="order-pages" aria-label="Páginas de pedidos" hidden>
+          <button type="button" class="secondary" id="order-prev">Anterior</button>
+          <span id="order-page" aria-live="polite"></span>
+          <button type="button" class="secondary" id="order-next">Próxima</button>
+        </nav>
       </section>
 
       <section id="menu-view" aria-labelledby="heading" hidden>

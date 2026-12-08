@@ -22,6 +22,9 @@ let printerChoices = [];
 let editing = null;
 let pendingPhoto;
 let ordersLoading = false;
+let orderScope = "today", orderPage = 0, orderRequest = 0, orderSearchTimer;
+let orderStats = {}, ordersHaveMore = false;
+let isStoreOpen, changingAvailability = false, availabilityRequest = 0;
 
 function showLogin(message = "") {
   sessionStorage.removeItem(sessionKey);
@@ -90,7 +93,7 @@ async function refresh() {
     } else if (current === "settings") {
       renderStoreSettings(await request("store-profile"));
     } else {
-      await refreshOrders();
+      await Promise.all([refreshOrders(),refreshAvailability()]);
     }
   } catch (error) {
     if (current === view) notify(error.message, true);
@@ -107,6 +110,7 @@ function renderStoreSettings(profile) {
   for (const name of storeFields) storeForm.elements[name].value = profile[name];
   storeForm.elements.minimum.value = (profile.minimumCents / 100).toFixed(2);
   storeForm.elements.acceptingOrders.checked = profile.acceptingOrders;
+  renderAvailability(profile.acceptingOrders);
   id("store-logo-preview").src = profile.logo;
   id("store-logo-input").value = "";
 }
@@ -341,30 +345,72 @@ async function saveProduct(event) {
   }
 }
 
+function renderAvailability(open) {
+  isStoreOpen = open;
+  const status = id("order-store-status");
+  status.textContent = open ? "Loja aberta · Recebendo pedidos" : "Loja fechada · Pedidos pausados";
+  status.dataset.open = String(open);
+  const button = id("toggle-store");
+  button.textContent = open ? "Fechar loja" : "Abrir loja";
+  button.disabled = changingAvailability;
+}
+
+async function refreshAvailability() {
+  if (changingAvailability) return;
+  const generation = ++availabilityRequest;
+  const {acceptingOrders} = await request("store-profile");
+  if (generation === availabilityRequest) renderAvailability(acceptingOrders);
+}
+
+id("toggle-store").onclick = async () => {
+  if (changingAvailability || typeof isStoreOpen !== "boolean") return;
+  const open = !isStoreOpen;
+  changingAvailability = true;
+  ++availabilityRequest;
+  id("toggle-store").disabled = true;
+  try {
+    const {acceptingOrders} = await request("store-availability",{method:"PATCH",body:{acceptingOrders:open}});
+    renderAvailability(acceptingOrders);
+    storeForm.elements.acceptingOrders.checked = acceptingOrders;
+    notify(acceptingOrders ? "Loja aberta para novos pedidos." : "Loja fechada para novos pedidos.");
+  } catch (error) { notify(error.message,true); }
+  finally {
+    changingAvailability = false;
+    id("toggle-store").disabled = false;
+  }
+};
+
 async function refreshOrders() {
-  if (ordersLoading) return;
+  const generation = ++orderRequest;
+  const params = new URLSearchParams({scope:orderScope,page:orderPage,
+    q:id("order-search").value.trim(),status:id("order-filter").value});
   ordersLoading = true;
   try {
-    orders = await request("orders");
+    const result = await request("orders?" + params);
+    if (generation !== orderRequest) return;
+    orders = result.orders;
+    orderStats = result.stats;
+    ordersHaveMore = result.hasMore;
     renderOrders();
+  } catch (error) {
+    if (generation === orderRequest) throw error;
   } finally {
-    ordersLoading = false;
+    if (generation === orderRequest) ordersLoading = false;
   }
 }
 
 function renderOrders() {
-  const query = normalized(id("order-search").value);
-  const onlyDigits = query.replace(/\D/g, "");
-  const status = id("order-filter").value;
-  const visible = orders.filter(order => (!status || order.status === status) &&
-    (normalized(order.id + " " + order.customer.name + " " + order.customer.phone).includes(query) ||
-      (onlyDigits && /^[\d\s()+.-]+$/.test(query) && order.customer.phone.includes(onlyDigits))));
+  id("order-stats").hidden = orderScope !== "today";
   renderStats(id("order-stats"), [
-    [orders.filter(order => order.status === "Recebido").length, "Recebidos"],
-    [orders.filter(order => order.status === "Em preparo").length, "Em preparo"],
-    [orders.filter(order => order.status === "Saiu para entrega").length, "Em entrega"]
+    [orderStats.Recebido || 0, "Recebidos"],
+    [orderStats["Em preparo"] || 0, "Em preparo"],
+    [orderStats["Saiu para entrega"] || 0, "Em entrega"]
   ]);
-  id("order-list").innerHTML = visible.map(order => {
+  id("order-pages").hidden = orderPage === 0 && !ordersHaveMore;
+  id("order-prev").disabled = orderPage === 0;
+  id("order-next").disabled = !ordersHaveMore;
+  id("order-page").textContent = "Página " + (orderPage + 1);
+  id("order-list").innerHTML = orders.map(order => {
     const printState = order.printState || (order.printedAt ? "sent" : order.status === "Cancelado" ? "cancelled" : "waiting");
     const point = order.point;
     const map = point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
@@ -379,7 +425,8 @@ function renderOrders() {
       <footer class="order-footer"><label>Status do pedido<select data-order="${escape(order.id)}">${orderStatuses.map(value => `<option ${order.status === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
       <button type="button" class="secondary" data-print-order="${escape(order.id)}" ${order.status === "Cancelado" || printState === "printing" ? "disabled" : ""}>${order.printedAt ? "Reimprimir" : "Imprimir pedido"}</button></footer>
     </article>`;
-  }).join("") || '<p class="empty">Nenhum pedido encontrado.</p>';
+  }).join("") || '<p class="empty">' + (orderScope === "today" && !id("order-search").value && !id("order-filter").value
+    ? "Nenhum pedido recebido hoje." : "Nenhum pedido encontrado.") + '</p>';
 }
 
 function renderPrinters({ devices, selection }) {
@@ -429,7 +476,31 @@ id("refresh").onclick = refresh;
 id("new-product").onclick = () => openEditor();
 id("editor-close").onclick = () => editor.close();
 id("product-search").oninput = id("category-filter").onchange = id("availability-filter").onchange = renderProducts;
-id("order-search").oninput = id("order-filter").onchange = renderOrders;
+function loadOrderPage(page, delay = 0) {
+  clearTimeout(orderSearchTimer);
+  orderPage = page;
+  ++orderRequest;
+  ordersLoading = true;
+  id("order-pages").hidden = true;
+  id("order-list").innerHTML = '<p class="empty">Carregando pedidos…</p>';
+  orderSearchTimer = setTimeout(() => refreshOrders().catch(error => {
+    notify(error.message,true);
+    id("order-list").innerHTML = '<p class="empty">Não foi possível consultar os pedidos.</p>';
+  }), delay);
+}
+document.querySelectorAll("[data-scope]").forEach(button => {
+  button.onclick = () => {
+    if (orderScope === button.dataset.scope) return;
+    orderScope = button.dataset.scope;
+    document.querySelectorAll("[data-scope]").forEach(tab => tab.setAttribute("aria-pressed",String(tab === button)));
+    id("order-stats").hidden = orderScope !== "today";
+    loadOrderPage(0);
+  };
+});
+id("order-search").oninput = () => loadOrderPage(0,250);
+id("order-filter").onchange = () => loadOrderPage(0);
+id("order-prev").onclick = () => loadOrderPage(orderPage - 1);
+id("order-next").onclick = () => loadOrderPage(orderPage + 1);
 productForm.onsubmit = saveProduct;
 id("photo-remove").onclick = () => { pendingPhoto = ""; id("photo-input").value = ""; previewPhoto(""); };
 id("photo-input").onchange = async event => {
@@ -547,9 +618,10 @@ setInterval(() => {
   if (view === "printing" && !document.hidden && !id("dashboard").hidden) {
     request("print-settings").then(state => { if (view === "printing") renderPrintState(state); }).catch(() => {});
   }
-  if (view === "orders" && !document.hidden && !id("dashboard").hidden &&
-      !id("order-list").contains(document.activeElement) && !id("order-list").querySelector(":disabled")) {
-    refreshOrders().catch(() => {});
+  if (view === "orders" && !document.hidden && !id("dashboard").hidden) {
+    refreshAvailability().catch(() => {});
+    if (orderScope === "today" && !ordersLoading && !id("order-list").contains(document.activeElement) &&
+        !id("order-list").querySelector(":disabled")) refreshOrders().catch(() => {});
   }
 }, 12000);
 if (sessionStorage.getItem(sessionKey)) showDashboard();
