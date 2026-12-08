@@ -25,6 +25,8 @@
   let storeStateRequest;
   const deliveryRates = () => new Map((store.deliveryRates || []).map(rate=>[rate.neighborhood,rate.cents]));
   const feeLabel = cents => cents === 0 ? "Grátis" : money(cents/100);
+  const deliveryKey = value => String(value || "").trim().normalize("NFD")
+    .replace(/\p{Diacritic}/gu,"").toLowerCase().replace(/\s+/g," ");
 
   function renderDeliveryQuote() {
     const rates = deliveryRates();
@@ -51,34 +53,74 @@
             <label class="pay-option"><input type="radio" name="mode" value="delivery" checked> Entrega</label>
             <label class="pay-option"><input type="radio" name="mode" value="pickup"> Retirada</label>
           </div>
-          <div class="field" id="quoteNeighborhoodField">
-            <label for="quoteNeighborhood">Bairro</label><select id="quoteNeighborhood" name="neighborhood"></select>
+          <div id="quoteAddressFields">
+            <div class="field">
+              <label for="quoteNeighborhood">Bairro</label>
+              <input id="quoteNeighborhood" name="neighborhood" list="quoteNeighborhoods" maxlength="80" autocomplete="address-level3" placeholder="Digite ou escolha seu bairro">
+              <datalist id="quoteNeighborhoods"></datalist>
+            </div>
+            <div class="field">
+              <label for="quoteStreet">Rua e número</label>
+              <input id="quoteStreet" name="street" maxlength="180" autocomplete="street-address" placeholder="Informe se quiser salvar o endereço">
+            </div>
+            <div class="map-actions">
+              <a class="text-button" id="quoteSearchMap" target="_blank" rel="noopener noreferrer">Pesquisar no Google Maps ↗</a>
+              <button type="button" class="text-button" id="quoteLocate">Usar minha localização</button>
+            </div>
+            <div id="map" aria-label="Mapa para marcar o endereço"></div>
+            <div class="pin-result" id="pinResult">Toque no mapa ou arraste o marcador para indicar o local.</div>
           </div>
           <p class="delivery-quote-result" role="status"></p>
           <button type="submit" class="full-btn">Usar no pedido</button>
         </form>`);
       const form = document.getElementById("deliveryQuoteForm");
       const neighborhood = form.elements.neighborhood;
+      const street = form.elements.street;
       const rates = deliveryRates();
-      neighborhood.replaceChildren(new Option("Selecione seu bairro",""),...Array.from(rates,([name])=>new Option(name,name)));
-      if (rates.has(deliveryPreference.neighborhood)) neighborhood.value = deliveryPreference.neighborhood;
+      const rateNames = new Map([...rates.keys()].map(name=>[deliveryKey(name),name]));
+      document.getElementById("quoteNeighborhoods").replaceChildren(...Array.from(rates,([name])=>new Option(name,name)));
+      neighborhood.value = deliveryPreference.neighborhood || "";
+      street.value = deliveryPreference.address || "";
+      const searchMap = document.getElementById("quoteSearchMap");
+      document.getElementById("quoteLocate").onclick = locateMe;
+      pickedPoint = deliveryPreference.point || null;
       if (deliveryPreference.fulfillment === "pickup") form.elements.mode.value = "pickup";
       const result = form.querySelector("[role=status]");
       function updateQuote() {
         const pickup = form.elements.mode.value === "pickup";
-        document.getElementById("quoteNeighborhoodField").hidden = pickup || !rates.size;
-        neighborhood.required = !pickup && rates.size > 0;
-        neighborhood.disabled = !neighborhood.required;
-        const fee = rates.get(neighborhood.value);
+        document.getElementById("quoteAddressFields").hidden = pickup;
+        neighborhood.required = !pickup;
+        neighborhood.disabled = pickup;
+        street.disabled = pickup;
+        const name = rateNames.get(deliveryKey(neighborhood.value));
+        const fee = rates.get(name);
+        const query = [street.value.trim(),neighborhood.value.trim(),store.city].filter(Boolean).join(", ");
+        searchMap.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query || "Montes Claros, MG");
         result.textContent = pickup ? "Retirada grátis" + (store.address ? " · " + [store.address,store.area].filter(Boolean).join(" · ") : "") :
-          !rates.size ? "Consulte a loja para confirmar a taxa de entrega." :
-          fee == null ? "Selecione um bairro para ver a taxa." : "Taxa de entrega · " + feeLabel(fee);
+          !neighborhood.value.trim() ? "Informe seu bairro para consultar a taxa." :
+          !rates.size ? "Taxa a confirmar com a loja." :
+          fee == null ? "Este bairro não tem taxa cadastrada. Escolha um bairro atendido." : "Taxa de entrega · " + feeLabel(fee);
+        neighborhood.setCustomValidity(!pickup && rates.size && neighborhood.value.trim() && !name ? "Escolha um bairro com taxa cadastrada." : "");
+        if (!pickup && !map) {
+          initMap();
+          if (pickedPoint && map) {
+            map.setView(pickedPoint,16);
+            marker.setLatLng(pickedPoint);
+            setPin(pickedPoint);
+          }
+        }
+        if (!pickup) requestAnimationFrame(()=>map?.invalidateSize());
       }
+      street.addEventListener("input",()=>{ pickedPoint = null; });
+      form.oninput = updateQuote;
       form.onchange = updateQuote;
       form.onsubmit = event => {
         event.preventDefault();
         const fulfillment = form.elements.mode.value;
-        deliveryPreference = {fulfillment,neighborhood:fulfillment === "delivery" ? neighborhood.value : ""};
+        deliveryPreference = fulfillment === "pickup" ? {...deliveryPreference,fulfillment} : {
+          fulfillment,neighborhood:rateNames.get(deliveryKey(neighborhood.value)) || neighborhood.value.trim(),
+          address:street.value.trim(),point:pickedPoint
+        };
         try { localStorage.setItem("sm-delivery-preference",JSON.stringify(deliveryPreference)); } catch {}
         renderDeliveryQuote();
         closeModal();
@@ -388,7 +430,6 @@
     totalRow.before(summary);
     const notice = totalRow.nextElementSibling;
     const subtotal = cart.reduce((sum,item)=>sum+Math.round(item.price*100)*item.qty,0);
-    const normalize = value => value.trim().normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
     let rates = new Map();
 
     function update() {
@@ -414,8 +455,8 @@
       const chosen = neighborhood.value;
       rates = deliveryRates();
       neighborhood.replaceChildren(new Option("Selecione seu bairro",""),...Array.from(rates,([name])=>new Option(name,name)));
-      const segments = address.value.split(/[,;–—]/).map(normalize);
-      const inferred = [...rates.keys()].find(name=>segments.includes(normalize(name)));
+      const segments = address.value.split(/[,;–—]/).map(deliveryKey);
+      const inferred = [...rates.keys()].find(name=>segments.includes(deliveryKey(name)));
       neighborhood.value = rates.has(chosen) ? chosen :
         inferred || (rates.has(deliveryPreference.neighborhood) ? deliveryPreference.neighborhood : "");
       update();
@@ -508,6 +549,7 @@
     }
     catch (error) { window.toast(error.message); return; }
     oldCheckout();
+    pickedPoint = null;
     const receiving = document.getElementById("fulfillment");
     if (receiving && deliveryPreference.fulfillment === "pickup") {
       receiving.value = "pickup";
@@ -526,6 +568,15 @@
       document.querySelector("#custPhone").readOnly = true;
       document.querySelector("#custAddress").value = profile.address || "";
       document.querySelector("#reference").value = profile.reference || "";
+    }
+    if (deliveryPreference.fulfillment === "delivery" && (deliveryPreference.address || deliveryPreference.point)) {
+      const addressField = document.getElementById("custAddress");
+      if (deliveryPreference.address) {
+        if (addressField.value && addressField.value !== deliveryPreference.address) document.getElementById("reference").value = "";
+        addressField.value = deliveryPreference.address;
+      }
+      if (deliveryPreference.address || !addressField.value) pickedPoint = deliveryPreference.point || null;
+      addressField.addEventListener("input",()=>{ pickedPoint = null; });
     }
     if (notice) {
       notice.textContent = profile ? "Este pedido ficará no histórico da sua conta." : "Quer acompanhar este pedido em outro aparelho? ";
@@ -559,7 +610,7 @@
       customer, fulfillment: form.get("fulfillment"), address: form.get("custAddress") || "",
       deliveryNeighborhood: form.get("deliveryNeighborhood") || "",
       deliveryFeeCents: checkoutForm.dataset.deliveryFee === "" ? undefined : Number(checkoutForm.dataset.deliveryFee),
-      reference: form.get("reference") || "", point: window.getPickedPoint ? window.getPickedPoint() : null,
+      reference: form.get("reference") || "", point: form.get("fulfillment") === "delivery" ? pickedPoint : null,
       payment: form.get("payment"), note: form.get("orderNote") || "", items: cart,
       useAccount: document.querySelector("#custPhone").readOnly,
       whatsappConsent: form.has("whatsappConsent")
