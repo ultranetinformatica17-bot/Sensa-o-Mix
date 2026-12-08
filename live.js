@@ -17,19 +17,27 @@
   }
   readCustomer().catch(() => {});
   const storeSettings = window.storeProfile || Promise.resolve({});
+  const closedMessage = "A loja está fechada no momento. Você poderá fazer seu pedido assim que ela reabrir.";
   let store = {};
+  let storeStateRequest;
   function renderStoreOrderState() {
     const details = document.getElementById("store-order-info");
-    details.textContent = [store.acceptingOrders === false ? "Loja fechada" : "Aceitando pedidos",
+    const closed = store.acceptingOrders === false;
+    details.dataset.closed = String(closed);
+    details.textContent = closed ? closedMessage : ["Aceitando pedidos",
       store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
     renderCart();
   }
-  async function refreshStoreOrderState() {
-    const response = await api("/loja");
-    if (!response.ok) throw new Error("Não foi possível consultar se a loja está aberta. Tente novamente.");
-    const {acceptingOrders,minimumCents} = await response.json();
-    store = {...store,acceptingOrders,minimumCents};
-    renderStoreOrderState();
+  function refreshStoreOrderState() {
+    if (!storeStateRequest) {
+      storeStateRequest = api("/loja").then(async response => {
+        if (!response.ok) throw new Error("Não foi possível consultar se a loja está aberta. Tente novamente.");
+        const {acceptingOrders,minimumCents} = await response.json();
+        store = {...store,acceptingOrders,minimumCents};
+        renderStoreOrderState();
+      }).finally(() => { storeStateRequest = null; });
+    }
+    return storeStateRequest;
   }
   storeSettings.then(profile => {
     store = profile;
@@ -205,6 +213,7 @@
     form.oninput();
     form.onsubmit = event => {
       event.preventDefault();
+      if (!existing && store.acceptingOrders === false) return window.toast(closedMessage);
       const product = available.get(form.elements.sku.value);
       const selected = readSelection();
       if (!product || selected.invalid) return;
@@ -221,8 +230,18 @@
       window.toast(existing ? "Item atualizado." : "Adicionado à sacola.");
     };
   }
-  window.addProduct = id => configureItem(id);
-  window.addPromo = id => configureItem(id);
+  async function startItem(id) {
+    try {
+      await storeSettings;
+      await refreshStoreOrderState();
+    } catch (error) {
+      window.toast(store.acceptingOrders === false ? closedMessage : error.message);
+      return;
+    }
+    if (store.acceptingOrders === false) return window.toast(closedMessage);
+    configureItem(id);
+  }
+  window.addProduct = window.addPromo = startItem;
   window.editCartItem = index => { if (cart[index]) configureItem(cart[index].id,index); };
   document.getElementById("clear-cart").onclick = () => {
     if (!cart.length || !window.confirm("Remover todos os itens da sacola?")) return;
@@ -259,13 +278,17 @@
     oldCart();
     const warning = cartWarning();
     document.getElementById("clear-cart").hidden = !cart.length;
-    document.getElementById("cart-order-status").textContent = cart.length ? warning : "";
+    const status = document.getElementById("cart-order-status");
+    const closed = store.acceptingOrders === false;
+    status.dataset.closed = String(closed);
+    status.textContent = cart.length || closed ? warning : "";
     const checkout = document.getElementById("checkoutBtn");
     checkout.disabled = !cart.length || !!warning;
+    checkout.textContent = closed ? "Loja fechada" : "Continuar para o pedido";
     checkout.style.opacity = checkout.disabled ? ".55" : "1";
   };
   function cartWarning() {
-    if (store.acceptingOrders === false) return "A loja está fechada para novos pedidos.";
+    if (store.acceptingOrders === false) return closedMessage;
     if (cart.some(item => item.invalid)) return "Edite na sacola os itens com montagem pendente.";
     const cents = cart.reduce((sum,item) => sum+Math.round(item.price*100)*item.qty,0);
     return cents < (store.minimumCents || 0) ? "Pedido mínimo " + money(store.minimumCents/100) +
@@ -405,7 +428,7 @@
         renderStoreOrderState();
         closeModal();
         openCart();
-        window.toast(data.error);
+        window.toast(closedMessage);
         return;
       }
       if (response.status === 401 && payload.useAccount) {

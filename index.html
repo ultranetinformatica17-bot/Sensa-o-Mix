@@ -28,7 +28,8 @@
   .compose-addon .addon-description{flex:1}.compose-addon .addon-photo{width:44px;height:44px;border-radius:8px;overflow:hidden;flex:none;background:var(--paper);display:grid;place-items:center}.compose-addon .addon-photo img{object-fit:contain}.photo-credits{margin-top:14px;font-size:12px}.photo-credits a{text-decoration:underline}.photo-credits summary{cursor:pointer}
   [hidden]{display:none!important}.topline .city-area{display:inline}
   @media(max-width:390px){.head-actions{flex-wrap:wrap;justify-content:flex-end}.head-actions .login-btn,.head-actions .cart-btn{height:34px}}
-    .pay-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .store-order-info[data-closed="true"],#cart-order-status[data-closed="true"]{background:#fff2f2;color:#851d3c;border:1px solid #e8b4bf;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:750}
+  .pay-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .pay-grid .pay-option{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:5px;min-height:46px;padding:5px 7px;border-radius:9px;font-size:12px;font-weight:750}
   .pay-grid small{display:block;color:var(--muted);font-size:10px;font-weight:500}
   .pay-grid .pay-option input{position:absolute;inline-size:1px;block-size:1px;opacity:0}
