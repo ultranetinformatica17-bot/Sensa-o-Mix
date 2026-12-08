@@ -22,7 +22,13 @@ const files = {
   "water-500":"20231011_021040_agua500ml.png",
   "water-1500":"20231011_021011_agua15l.jpeg",
   "refri-350":"20231009_144349_refrilata350ml.png",
-  "mate-1l":"20231009_144309_matecouro1l.png"
+  "mate-1l":"20231009_144309_matecouro1l.png",
+  "vit-acai":"20260425_005736_300mlvitamina.jpeg",
+  "water-sparkling-500":"20231011_015319_aguacgas500ml.jpeg",
+  "guarana-antarctica-1l":"20231014_022318_guaranaantartica1l.png",
+  "combo-dog1-4":"20260423_182536_4dogn01refri1litro.png",
+  "freegells-menta":"20231108_163124_freegellsmenta.jpeg",
+  "freegells-morango":"20231108_164350_freegellsmorango.jpeg"
 };
 const directory = "https://sensacaomix.rnsofthost.com.br/menume/files/sensacaomix/images/";
 // Thumbnails of photos published on Commons, with attribution for the storefront.
@@ -72,6 +78,6 @@ export function referencePhoto(id) {
     return "https://" + host + "/wikipedia/commons/" +
       (width ? "thumb/" + path + "/" + name + "/" + width + "px-" + name : path + "/" + name);
   }
-  const key = /^acai-cop-\d+$/.test(id) ? "acai-cop" : /^shake-\d+$/.test(id) ? "shake" : id;
+  const key = /^acai-cop-\d+$/.test(id) ? "acai-cop" : /^shake-\d+$/.test(id) ? "shake" : /^vit-acai-\d+$/.test(id) ? "vit-acai" : id;
   return Object.hasOwn(files,key) ? directory + files[key] : "";
 }

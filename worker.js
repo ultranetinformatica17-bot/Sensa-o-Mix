@@ -1,4 +1,4 @@
-import { DEFAULT_PRODUCTS } from "./catalog-defaults.js";
+import { DEFAULT_PRODUCTS, MENUME_PRODUCTS } from "./catalog-defaults.js";
 import { printSchema, adminPrint, agentPrint } from "./printing.js";
 import { normalizePhone, signedInCustomer, accountRequest } from "./customer-accounts.js";
 import { whatsappSchema, whatsappPublic, whatsappAdmin, enqueueWhatsApp, messageStages, deliverWhatsApp } from "./whatsapp.js";
@@ -30,17 +30,31 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,category TEXT NOT NULL,price_cents INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,stock INTEGER CHECK(stock IS NULL OR stock >= 0),icon TEXT NOT NULL DEFAULT '',tag TEXT NOT NULL DEFAULT '')"),
     db.prepare("CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY,data_url TEXT NOT NULL,updated_at TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS catalog_updates(id TEXT PRIMARY KEY)"),
     ...printSchema(db), ...whatsappSchema(db), profileSchema(db)
   ]);
 }
-const CATEGORIES = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
+const CATEGORIES = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções", "Vitamina de açaí", "Bomboniere"];
 const ICONS = ["🥣", "🌭", "🥤", "🍨", "🍓", "🥤", "✨"];
-async function initCatalog(db) {
-  if (await db.prepare("SELECT id FROM catalog LIMIT 1").first()) return;
-  await db.prepare(`INSERT OR IGNORE INTO catalog(id,name,description,category,price_cents,icon,tag)
+function insertCatalog(db, products, update) {
+  const query = `INSERT OR IGNORE INTO catalog(id,name,description,category,price_cents,icon,tag)
     SELECT json_extract(value,'$.id'),json_extract(value,'$.name'),json_extract(value,'$.desc'),
     json_extract(value,'$.cat'),json_extract(value,'$.price'),json_extract(value,'$.icon'),json_extract(value,'$.tag')
-    FROM json_each(?)`).bind(JSON.stringify(DEFAULT_PRODUCTS)).run();
+    FROM json_each(?)`;
+  const data = JSON.stringify(products);
+  return update
+    ? db.prepare(query + " WHERE NOT EXISTS (SELECT 1 FROM catalog_updates WHERE id=?)").bind(data,update)
+    : db.prepare(query).bind(data);
+}
+async function initCatalog(db) {
+  if (!await db.prepare("SELECT id FROM catalog LIMIT 1").first()) await insertCatalog(db,DEFAULT_PRODUCTS).run();
+  const update = "menume-catalog-dec-2026";
+  if (!await db.prepare("SELECT id FROM catalog_updates WHERE id=?").bind(update).first()) {
+    await db.batch([
+      insertCatalog(db,MENUME_PRODUCTS,update),
+      db.prepare("INSERT OR IGNORE INTO catalog_updates(id) VALUES(?)").bind(update)
+    ]);
+  }
 }
 async function readCatalog(db, admin = false) {
   await initCatalog(db);
@@ -78,7 +92,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=sacola2" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=cardapio3" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -235,7 +249,7 @@ async function fetchHandler(request, env, ctx) {
           return json({error:"A foto enviada é inválida ou está muito grande."}, 400);
         }
         const id = current?.id || crypto.randomUUID();
-        const icon = current?.category === input.cat ? current.icon : ICONS[categoryIndex];
+        const icon = current?.category === input.cat ? current.icon : ICONS[categoryIndex] || (input.cat === "Bomboniere" ? "🍬" : "🥤");
         const tag = input.cat === "Promoções" ? current?.tag || "Oferta" : "";
         const now = new Date().toISOString();
         let product;

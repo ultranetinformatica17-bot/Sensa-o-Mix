@@ -1,4 +1,4 @@
-const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções"];
+const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções", "Vitamina de açaí", "Bomboniere"];
 const orderStatuses = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp", settings:"Configurações da loja" };
 const printLabels = {

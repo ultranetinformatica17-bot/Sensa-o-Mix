@@ -1,3 +1,14 @@
+export const MENUME_PRODUCTS = [
+  {id:"vit-acai-300",name:"Vitamina de açaí · 300 ml",desc:"Vitamina de açaí no copo de 300 ml.",cat:"Vitamina de açaí",price:1500,icon:"🥤",tag:""},
+  {id:"vit-acai-500",name:"Vitamina de açaí · 500 ml",desc:"Vitamina de açaí no copo de 500 ml.",cat:"Vitamina de açaí",price:1700,icon:"🥤",tag:""},
+  {id:"vit-acai-700",name:"Vitamina de açaí · 700 ml",desc:"Vitamina de açaí no copo de 700 ml.",cat:"Vitamina de açaí",price:2000,icon:"🥤",tag:""},
+  {id:"combo-dog1-4",name:"Combo 4 Hot Dogs nº 1",desc:"Quatro hot dogs de salsicha, batata palha e milho, com refrigerante de 1 litro.",cat:"Promoções",price:3600,icon:"🌭",tag:"COMBO HOT DOG"},
+  {id:"water-sparkling-500",name:"Água com gás · 500 ml",desc:"Água mineral com gás.",cat:"Bebidas",price:400,icon:"💧",tag:""},
+  {id:"guarana-antarctica-1l",name:"Guaraná Antarctica · 1 litro",desc:"Refrigerante de guaraná.",cat:"Bebidas",price:800,icon:"🥤",tag:""},
+  {id:"freegells-menta",name:"Freegells menta",desc:"Bala sabor menta.",cat:"Bomboniere",price:250,icon:"🍬",tag:""},
+  {id:"freegells-morango",name:"Freegells morango",desc:"Bala sabor morango.",cat:"Bomboniere",price:250,icon:"🍬",tag:""}
+];
+
 export const DEFAULT_PRODUCTS = [
   {"id":"acai-cop-200","name":"Açaí no copo · 200 ml","desc":"Açaí ou cupuaçu. Escolha seus acompanhamentos.","cat":"Açaí","price":900,"icon":"🍧","tag":""},
   {"id":"acai-cop-300","name":"Açaí no copo · 300 ml","desc":"Açaí ou cupuaçu. Escolha seus acompanhamentos.","cat":"Açaí","price":1100,"icon":"🍧","tag":""},

@@ -53,8 +53,12 @@
       if (!family) return [product];
       const sizes = variants.get(family.id);
       if (sizes[0] !== product) return [];
-      return [{...product,id:family.id,name:family.name,desc:"Escolha o tamanho e personalize seu pedido.",
-        price:Math.min(...sizes.map(size => size.price)),from:true,photo:sizes.find(size => size.photo)?.photo}];
+      const card = {...product,id:family.id,name:family.name,desc:"Escolha o tamanho e personalize seu pedido.",
+        price:Math.min(...sizes.map(size => size.price)),from:true,photo:sizes.find(size => size.photo)?.photo};
+      return family.id === "sizes-cup" ? [
+        {...card,id:"sizes-acai",name:"Açaí no copo"},
+        {...card,id:"sizes-cupuacu",name:"Cupuaçu no copo",photo:sizes.find(size => size.cupuacuPhoto)?.cupuacuPhoto || card.photo}
+      ] : [card];
     });
   };
 
@@ -70,9 +74,10 @@
       extras.set(id,(extras.get(id) || 0)+1);
     }
     const options = [];
-    const invalid = !!rule.values && !rule.values.includes(item.choice);
+    const choice = item.choice || rule.defaultChoice;
+    const invalid = !!rule.values && !rule.values.includes(choice);
     if (invalid) options.push("Complete a montagem do item.");
-    else if (item.choice && rule.choice) options.push(rule.choice + ": " + item.choice);
+    else if (choice && rule.choice) options.push(rule.choice + ": " + choice);
     extras.forEach((count,id) => options.push(count + "× " + toppingName(available.get(id))));
     if (item.note) options.push("Obs.: " + item.note);
     return {price:price/100,options,invalid};
@@ -104,7 +109,8 @@
 
   function configureItem(id,index) {
     const existing = Number.isInteger(index) ? cart[index] : null;
-    const family = families.find(entry => entry.id === id || (existing && entry.pattern.test(id)));
+    const selectedBase = id === "sizes-acai" ? "Açaí" : id === "sizes-cupuacu" ? "Cupuaçu" : "";
+    const family = families.find(entry => entry.id === (selectedBase ? "sizes-cup" : id) || (existing && entry.pattern.test(id)));
     const choices = family ? [...available.values()].filter(product => family.pattern.test(product.id)).sort((a,b)=>a.price-b.price) :
       [available.get(id)].filter(Boolean);
     if (!choices.length) return window.toast("Produto indisponível.");
@@ -120,7 +126,7 @@
           '</small></span>' + quantityControl(toppingName(addon), '<input type="hidden" value="0" data-addon="' + safe(addon.id) + '">',0,limit) +
           '</div>').join("") + '</fieldset>' : "";
     };
-    window.openModal(family?.name || choices[0].name,
+    window.openModal(selectedBase ? selectedBase + " no copo" : family?.name || choices[0].name,
       '<form id="compose-item">' + (choices[0].photo ? '<div class="compose-photo">' + window.productPhoto(choices[0]) + '</div>' : '') +
       '<p>' + safe(family ? "Monte uma porção do seu jeito." : choices[0].desc) + '</p>' +
       (family ? '<label class="field">Tamanho<select name="sku" required><option value="">Escolha o tamanho</option>' +
@@ -137,13 +143,13 @@
     const form = document.getElementById("compose-item");
     if (existing) {
       form.elements.sku.value = existing.id;
-      if (form.elements.choice) form.elements.choice.value = existing.choice || "";
       form.elements.note.value = existing.note || "";
       form.elements.qty.value = existing.qty;
       for (const field of form.querySelectorAll("[data-addon]")) {
         field.value = (existing.addons || []).filter(id => id === field.dataset.addon).length;
       }
     }
+    if (form.elements.choice) form.elements.choice.value = existing?.choice || selectedBase || rule.defaultChoice || "";
     function readSelection() {
       const groups = [...form.querySelectorAll("[data-limit]")];
       let invalid = false;

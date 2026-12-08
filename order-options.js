@@ -3,6 +3,7 @@ export const toppingGroup = product => product.category !== "Adicionais" ? "" : 
 
 export function optionsFor(id) {
   if (/^acai-(?:cop|tig)-\d+$/.test(id) || id === "acai-1l") return {choice:"Base",values:["Açaí","Cupuaçu"],toppings:true};
+  if (/^shake-\d+$/.test(id)) return {choice:"Sabor",values:["Abacaxi ao vinho"],defaultChoice:"Abacaxi ao vinho"};
   if (/^promo-sens-/.test(id)) return {choice:"Fruta",values:["Morango","Kiwi"]};
   if (/^dog[5689]$/.test(id)) return {choice:"Requeijão",values:["Catupiry","Cheddar"]};
   return {};
@@ -10,7 +11,7 @@ export function optionsFor(id) {
 
 export function priceItem(item, product, catalog) {
   const rule = product.category === "Adicionais" ? {} : optionsFor(product.id);
-  const chosen = String(item.choice || "");
+  const chosen = String(item.choice || rule.defaultChoice || "");
   if (rule.values && !rule.values.includes(chosen)) {
     throw new Error("Escolha " + rule.choice.toLowerCase() + " para " + product.name + ".");
   }
