@@ -1,5 +1,7 @@
 const id = name => document.getElementById(name);
 const form = id("auth");
+const loginMode = id("login-mode");
+const registerMode = id("register-mode");
 const encoder = new TextEncoder();
 const money = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const dateTime = new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"});
@@ -51,11 +53,13 @@ function configureForm() {
   id("name-field").hidden = !register;
   form.elements.name.required = register;
   id("device-info").textContent = register ? "Use seu próprio telefone. Este aparelho será lembrado para os próximos acessos." :
-    "No aparelho que você já usou, basta digitar o seu telefone.";
+    "Já tem conta? Use o telefone com DDD. É a primeira vez? Escolha Criar conta.";
   id("code-field").hidden = id("legacy").hidden = register || !needsDevice;
+  form.elements.code.disabled = register || !needsDevice;
   form.elements.password.disabled = register || !needsDevice || !id("legacy").open;
   id("submit-auth").textContent = register ? "Cadastrar" : "Entrar";
-  id("toggle-auth").textContent = register ? "Já tenho conta" : "Criar minha conta";
+  loginMode.setAttribute("aria-pressed",String(!register));
+  registerMode.setAttribute("aria-pressed",String(register));
 }
 
 async function deriveProof(password,phone) {
@@ -114,15 +118,19 @@ async function loadOrders(silent = false) {
   }
 }
 
-id("toggle-auth").onclick = () => {
-  register = !register;
+function selectAuthMode(createAccount) {
+  if (register === createAccount) return;
+  register = createAccount;
   needsDevice = false;
   id("legacy").open = false;
   configureForm();
   form.elements.password.value = "";
   form.elements.code.value = "";
   id("auth-error").textContent = "";
-};
+  (register ? form.elements.name : form.elements.phone).focus();
+}
+loginMode.onclick = () => selectAuthMode(false);
+registerMode.onclick = () => selectAuthMode(true);
 id("legacy").ontoggle = configureForm;
 form.onsubmit = async event => {
   event.preventDefault();
@@ -135,24 +143,27 @@ form.onsubmit = async event => {
   }
   busy = true;
   const submit = id("submit-auth");
-  submit.disabled = id("toggle-auth").disabled = true;
+  submit.disabled = loginMode.disabled = registerMode.disabled = true;
   submit.textContent = "Aguarde…";
   id("auth-error").textContent = "";
   try {
     const password = form.elements.password.disabled ? "" : form.elements.password.value;
     const proof = password ? await deriveProof(password,phone) : undefined;
-    const code = register ? undefined : form.elements.code.value;
+    const code = form.elements.code.disabled ? undefined : form.elements.code.value;
     const {customer} = await api(register ? "register" : "login",{phone,proof,code,name:form.elements.name.value});
     form.reset();
     if (returning) location.replace("./#finalizar");
     else showAccount(customer);
   } catch (error) {
-    if (!register && error.status === 401) needsDevice = true;
-    id("auth-error").textContent = error.message;
+    if (!register && error.status === 401) {
+      needsDevice = true;
+      id("auth-error").textContent = code ? "Código inválido ou vencido. Gere outro no aparelho conectado." :
+        "Conta ainda não reconhecida neste aparelho. Se for seu primeiro acesso, escolha Criar conta.";
+    } else id("auth-error").textContent = error.message;
   }
   finally {
     busy = false;
-    submit.disabled = id("toggle-auth").disabled = false;
+    submit.disabled = loginMode.disabled = registerMode.disabled = false;
     configureForm();
   }
 };

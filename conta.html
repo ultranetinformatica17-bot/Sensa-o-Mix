@@ -7,7 +7,7 @@
   <link rel="icon" href="./favicon.png?v=1" sizes="64x64" type="image/png" data-store-favicon>
   <title>Minha conta | Sensação Mix</title>
   <link rel="stylesheet" href="./painel.css">
-  <script defer src="./conta.js?v=3"></script>
+  <script defer src="./conta.js?v=conta19"></script>
   <style>
     body{background:#fbf7fa}
     .account-header{background:#321130;color:#fff;padding:12px max(16px,calc((100% - 960px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -18,6 +18,8 @@
     .account-actions,.account-tabs,.account-pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
     .account-tabs{margin:20px 0 12px}
     .account-tabs [aria-pressed="true"]{background:#5e2457;color:#fff}
+    .auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 18px}
+    .auth-tabs [aria-pressed="true"]{background:#5e2457;color:#fff;border-color:#5e2457}
     .account-pager{justify-content:space-between;margin-top:12px}
     .account-info{margin:12px 0;color:#6e5d6d}
     .account-list{display:grid;gap:10px}
@@ -41,16 +43,22 @@
     <form class="login-card" id="auth" hidden>
       <h1 id="auth-title">Entrar na sua conta</h1>
       <p>Veja o andamento dos pedidos e seu histórico de compras.</p>
+      <div class="auth-tabs" role="group" aria-label="Acesso à conta">
+        <button type="button" class="secondary" id="login-mode" aria-pressed="true">Entrar</button>
+        <button type="button" class="secondary" id="register-mode" aria-pressed="false">Criar conta</button>
+      </div>
       <label id="name-field" hidden>Seu nome<input name="name" autocomplete="name" maxlength="120"></label>
       <label>Telefone com DDD<input name="phone" type="tel" autocomplete="tel" required maxlength="22" placeholder="(38) 9 0000-0000"></label>
       <p id="device-info">No aparelho que você já usou, basta digitar o seu telefone.</p>
-      <label id="code-field" hidden>Código de outro aparelho<input name="code" autocomplete="one-time-code" maxlength="24"></label>
+      <div id="code-field" hidden>
+        <label>Código de outro aparelho<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="24"></label>
+        <p>No aparelho que já está conectado, abra <strong>Pedidos → Acesso em outro aparelho → Gerar código</strong>. O código aparece na tela desse aparelho.</p>
+      </div>
       <details id="legacy" hidden><summary>Já tinha uma senha?</summary>
         <label>Senha antiga, para vincular este aparelho<input name="password" type="password" autocomplete="current-password" maxlength="120" disabled></label>
       </details>
       <button class="primary" type="submit" id="submit-auth">Entrar</button>
       <p class="form-message" id="auth-error" role="alert"></p>
-      <button type="button" class="secondary" id="toggle-auth">Criar minha conta</button>
       <a href="./#acompanhar">Acompanhar pedido feito como visitante</a>
     </form>
     <section id="account" hidden>
@@ -70,7 +78,7 @@
         <button type="button" class="secondary" id="newer-page">Próxima página</button>
       </div>
       <details class="account-info">
-        <summary>Acesso em outro aparelho ou computador compartilhado</summary>
+        <summary>Acesso em outro aparelho</summary>
         <p>Gere um código para entrar em outro aparelho. O código vale por 10 minutos e pode ser usado uma vez.</p>
         <button type="button" class="secondary" id="pair-device">Gerar código</button>
         <p id="pair-code" role="status"></p>

@@ -396,7 +396,7 @@
     const choices = family ? [...available.values()].filter(product => family.pattern.test(product.id)).sort((a,b)=>a.price-b.price) :
       [available.get(id)].filter(Boolean);
     if (!choices.length) return window.toast("Produto indisponível.");
-    closeCart();
+    if (!existing) closeCart();
     const rule = choices[0].customization || {};
     const toppings = rule.toppings ? [...available.values()].filter(product => product.toppingGroup) : [];
     const group = (key,title,limit) => {
@@ -408,7 +408,7 @@
           '</small></span>' + quantityControl(toppingName(addon), '<input type="hidden" value="0" data-addon="' + safe(addon.id) + '">',0,limit) +
           '</div>').join("") + '</fieldset>' : "";
     };
-    window.openModal(selectedBase ? selectedBase + " no copo" : family?.name || choices[0].name,
+    window.openModal(existing ? "Editar " + existing.name : selectedBase ? selectedBase + " no copo" : family?.name || choices[0].name,
       '<form id="compose-item">' + (choices[0].photo ? '<div class="compose-photo">' + window.productPhoto(choices[0]) + '</div>' : '') +
       '<p>' + safe(family ? "Monte uma porção do seu jeito." : choices[0].desc) + '</p>' +
       (family ? '<label class="field">Tamanho<select name="sku" required><option value="">Escolha o tamanho</option>' +
