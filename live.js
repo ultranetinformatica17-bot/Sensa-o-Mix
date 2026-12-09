@@ -423,6 +423,7 @@
       '<p id="compose-error" class="small-note" role="alert"></p><button type="submit" class="full-btn">' +
       (existing ? "Salvar alterações" : "Adicionar à sacola") + '</button></form>');
     const form = document.getElementById("compose-item");
+    form.closest(".modal").scrollTop = 0;
     if (existing) {
       form.elements.sku.value = existing.id;
       form.elements.note.value = existing.note || "";
