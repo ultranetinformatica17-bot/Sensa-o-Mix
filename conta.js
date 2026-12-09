@@ -1,12 +1,10 @@
 const id = name => document.getElementById(name);
 const form = id("auth");
-const loginMode = id("login-mode");
-const registerMode = id("register-mode");
 const encoder = new TextEncoder();
 const money = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const dateTime = new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"});
 const returning = new URLSearchParams(location.search).get("voltar") === "pedido";
-let register = new URLSearchParams(location.search).get("cadastro") === "1";
+let signedIn = false;
 let needsDevice = false;
 let mode = "andamento";
 let page = 1;
@@ -27,39 +25,41 @@ async function api(route,body) {
   return data;
 }
 
-function showAuth(message = "") {
+function showDeviceOrders(message = "") {
   revision++;
+  signedIn = false;
+  page = 1;
   id("loading").hidden = true;
-  id("account").hidden = true;
+  id("account").hidden = false;
+  id("old-account").hidden = false;
+  id("old-account").open = returning;
+  id("logout-customer").hidden = id("account-devices").hidden = true;
+  id("greeting").textContent = "Pedidos feitos neste navegador.";
   id("customer-orders").replaceChildren();
   id("pair-code").textContent = "";
   form.reset();
   needsDevice = false;
   configureForm();
   id("auth-error").textContent = message;
-  form.hidden = false;
+  void loadOrders();
 }
 
 function showAccount(customer) {
+  signedIn = true;
+  page = 1;
   id("loading").hidden = true;
-  form.hidden = true;
+  id("old-account").hidden = true;
+  id("logout-customer").hidden = id("account-devices").hidden = false;
   id("account").hidden = false;
   id("greeting").textContent = "Olá, " + customer.name + "!";
   void loadOrders();
 }
 
 function configureForm() {
-  id("auth-title").textContent = register ? "Criar sua conta" : "Entrar na sua conta";
-  id("name-field").hidden = !register;
-  form.elements.name.required = register;
-  id("device-info").textContent = register ? "Use seu próprio telefone. Este aparelho será lembrado para os próximos acessos." :
-    "Já tem conta? Use o telefone com DDD. É a primeira vez? Escolha Criar conta.";
-  id("code-field").hidden = id("legacy").hidden = register || !needsDevice;
-  form.elements.code.disabled = register || !needsDevice;
-  form.elements.password.disabled = register || !needsDevice || !id("legacy").open;
-  id("submit-auth").textContent = register ? "Cadastrar" : "Entrar";
-  loginMode.setAttribute("aria-pressed",String(!register));
-  registerMode.setAttribute("aria-pressed",String(register));
+  id("code-field").hidden = id("legacy").hidden = !needsDevice;
+  form.elements.code.disabled = !needsDevice;
+  form.elements.password.disabled = !needsDevice || !id("legacy").open;
+  id("submit-auth").textContent = "Entrar";
 }
 
 async function deriveProof(password,phone) {
@@ -84,13 +84,15 @@ function renderOrders(entries,hasMore) {
     title.append(node("h2","Pedido #" + order.id),node("strong",money.format(order.total),"account-total"));
     const status = order.status === "Entregue" && order.fulfillment === "pickup" ? "Retirado" : order.status;
     const items = node("ul");
-    for (const item of order.items) items.append(node("li",item.qty + " × " + item.name + (item.options?.length ? " · " + item.options.join(", ") : "")));
+    for (const item of order.items || []) items.append(node("li",item.qty + " × " + item.name + (item.options?.length ? " · " + item.options.join(", ") : "")));
+    const fulfillment = order.fulfillment === "pickup" ? "Retirada" : order.fulfillment === "delivery" ? "Entrega" : "";
     card.append(title,node("p",status,"account-status"),
-      node("p",dateTime.format(new Date(order.createdAt)) + " · " + (order.fulfillment === "pickup" ? "Retirada" : "Entrega"),"order-meta"),items);
+      node("p",[dateTime.format(new Date(order.createdAt)),fulfillment].filter(Boolean).join(" · "),"order-meta"));
+    if (items.childElementCount) card.append(items);
     return card;
   });
   id("customer-orders").replaceChildren(...(cards.length ? cards : [
-    node("p",mode === "historico" ? "Você ainda não tem compras finalizadas nesta conta." : "Você não tem pedidos em andamento nesta conta.","empty")
+    node("p",mode === "historico" ? "Nenhum pedido finalizado por aqui." : "Nenhum pedido em andamento por aqui.","empty")
   ]));
   id("pager").hidden = page === 1 && !hasMore;
   id("page-number").textContent = "Página " + page;
@@ -98,13 +100,34 @@ function renderOrders(entries,hasMore) {
   id("newer-page").disabled = !hasMore;
 }
 
+async function readDeviceOrders() {
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem("sm-order-ids") || "[]"); } catch {}
+  const ids = Array.isArray(saved) ? [...new Set(saved.filter(value => typeof value === "string" && /^SM[A-Z0-9]{6,32}$/i.test(value)))].slice(0,30) : [];
+  const results = await Promise.allSettled(ids.map(async orderId => {
+    const response = await fetch("/api/orders/" + encodeURIComponent(orderId));
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Não foi possível consultar o pedido.");
+    return response.json();
+  }));
+  if (results.length && results.every(result => result.status === "rejected")) {
+    throw new Error("Não foi possível consultar seus pedidos agora.");
+  }
+  const orders = results.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
+  return {
+    orders:orders.filter(order => ["Entregue","Cancelado"].includes(order.status) === (mode === "historico")),
+    hasMore:false,
+    incomplete:results.some(result => result.status === "rejected")
+  };
+}
+
 async function loadOrders(silent = false) {
   const current = ++revision;
   if (!silent) id("account-message").textContent = "Carregando pedidos…";
   try {
-    const {orders,hasMore} = await api("orders?tipo=" + mode + "&pagina=" + page);
+    const {orders,hasMore,incomplete} = await (signedIn ? api("orders?tipo=" + mode + "&pagina=" + page) : readDeviceOrders());
     if (current !== revision) return;
-    id("account-message").textContent = "";
+    id("account-message").textContent = incomplete ? "Alguns pedidos não puderam ser atualizados." : "";
     if (!orders.length && page > 1) {
       page--;
       await loadOrders(silent);
@@ -113,24 +136,11 @@ async function loadOrders(silent = false) {
     renderOrders(orders,hasMore);
   } catch (error) {
     if (current !== revision) return;
-    if (error.status === 401) showAuth(error.message);
+    if (error.status === 401) showDeviceOrders(error.message);
     else if (!silent) id("account-message").textContent = error.message;
   }
 }
 
-function selectAuthMode(createAccount) {
-  if (register === createAccount) return;
-  register = createAccount;
-  needsDevice = false;
-  id("legacy").open = false;
-  configureForm();
-  form.elements.password.value = "";
-  form.elements.code.value = "";
-  id("auth-error").textContent = "";
-  (register ? form.elements.name : form.elements.phone).focus();
-}
-loginMode.onclick = () => selectAuthMode(false);
-registerMode.onclick = () => selectAuthMode(true);
 id("legacy").ontoggle = configureForm;
 form.onsubmit = async event => {
   event.preventDefault();
@@ -143,27 +153,27 @@ form.onsubmit = async event => {
   }
   busy = true;
   const submit = id("submit-auth");
-  submit.disabled = loginMode.disabled = registerMode.disabled = true;
+  submit.disabled = true;
   submit.textContent = "Aguarde…";
   id("auth-error").textContent = "";
   try {
     const password = form.elements.password.disabled ? "" : form.elements.password.value;
     const proof = password ? await deriveProof(password,phone) : undefined;
     const code = form.elements.code.disabled ? undefined : form.elements.code.value;
-    const {customer} = await api(register ? "register" : "login",{phone,proof,code,name:form.elements.name.value});
+    const {customer} = await api("login",{phone,proof,code});
     form.reset();
     if (returning) location.replace("./#finalizar");
     else showAccount(customer);
   } catch (error) {
-    if (!register && error.status === 401) {
+    if (error.status === 401) {
       needsDevice = true;
       id("auth-error").textContent = code ? "Código inválido ou vencido. Gere outro no aparelho conectado." :
-        "Conta ainda não reconhecida neste aparelho. Se for seu primeiro acesso, escolha Criar conta.";
+        "Conta ainda não reconhecida neste aparelho. Você pode voltar ao cardápio e pedir como visitante.";
     } else id("auth-error").textContent = error.message;
   }
   finally {
     busy = false;
-    submit.disabled = loginMode.disabled = registerMode.disabled = false;
+    submit.disabled = false;
     configureForm();
   }
 };
@@ -193,8 +203,7 @@ async function logout(button,forget) {
   try {
     if (!forget) await api("remember",{});
     await api("logout",{forget});
-    register = false;
-    showAuth("Você saiu da sua conta.");
+    showDeviceOrders("Você saiu da sua conta.");
   }
   catch (error) { id("account-message").textContent = error.message; }
   finally { button.disabled = false; }
@@ -208,5 +217,5 @@ configureForm();
 api("session").then(({customer}) => {
   if (customer && returning) location.replace("./#finalizar");
   else if (customer) showAccount(customer);
-  else showAuth();
-}).catch(error => showAuth(error.message));
+  else showDeviceOrders();
+}).catch(error => showDeviceOrders(error.message));
