@@ -83,7 +83,7 @@
       hint.textContent = deliveryPreference.neighborhood + " • " + feeLabel(rates.get(deliveryPreference.neighborhood));
     } else {
       const fees = [...rates.values()];
-      hint.textContent = fees.length ? "A partir de " + money(Math.min(...fees)/100) : "Consultar bairro";
+      hint.textContent = fees.length ? "A partir de " + money(Math.min(...fees)/100) : "Consultar por CEP";
     }
     deliveryQuoteButton.hidden = false;
   }
@@ -134,9 +134,10 @@
       const confirm = form.querySelector('button[type="submit"]');
       const rates = deliveryRates();
       const rateNames = new Map([...rates.keys()].map(name=>[deliveryKey(name),name]));
-      let resolved = deliveryPreference.postal || null;
+      const savedPostal = deliveryPreference.postal;
+      let resolved = typeof savedPostal?.atPostalPoint === "boolean" ? savedPostal : null;
       let busy = false;
-      cep.value = formatCep(cepDigits(resolved?.cep));
+      cep.value = formatCep(cepDigits(savedPostal?.cep));
       number.value = deliveryPreference.number || "";
       if (deliveryPreference.fulfillment === "pickup") form.elements.mode.value = "pickup";
       pickedPoint = null;
@@ -166,8 +167,8 @@
           return;
         }
         const point = resolved.mapPoint;
-        const zoom = resolved.point ? 16 : 14;
-        mapHint.textContent = resolved.point ? "Localização aproximada do CEP. Confira a rua e o número acima." :
+        const zoom = resolved.atPostalPoint ? 16 : 14;
+        mapHint.textContent = resolved.atPostalPoint ? "Localização aproximada do CEP. Confira a rua e o número acima." :
           "Visão aproximada do bairro. Confira o endereço encontrado acima.";
         initMap({point,zoom,readOnly:true});
         if (!map) return;
@@ -220,12 +221,12 @@
             searchStatus.textContent = "Esse CEP não informa a rua e o bairro. Digite o CEP específico da sua rua.";
             return;
           }
-          let mapPoint = address.point;
-          if (!mapPoint && cityKey(address.city) === "montes claros") {
-            mapPoint = await neighborhoodMapPoint(address.neighborhood).catch(() => null);
-            if (!stillSearching()) return;
-          }
-          resolved = {...address,cep:digits,mapPoint,
+          const areaPoint = cityKey(address.city) === "montes claros" ?
+            await neighborhoodMapPoint(address.neighborhood).catch(() => null) : null;
+          if (!stillSearching()) return;
+          const atPostalPoint = Boolean(address.point && (!areaPoint ||
+            Math.hypot(address.point.lat - areaPoint.lat,address.point.lng - areaPoint.lng) <= .015));
+          resolved = {...address,cep:digits,atPostalPoint,mapPoint:atPostalPoint ? address.point : areaPoint,
             neighborhood:rateNames.get(deliveryKey(address.neighborhood)) || address.neighborhood};
           showPostalAddress();
           number.focus();
