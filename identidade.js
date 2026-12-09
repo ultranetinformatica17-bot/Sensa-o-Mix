@@ -1,5 +1,7 @@
 (() => {
   const initialTitle = document.title;
+  const favicon = document.querySelector("[data-store-favicon]");
+  const defaultFavicon = favicon?.getAttribute("href");
   function phoneLabel(digits) {
     const ddd = digits.slice(0,2), number = digits.slice(2);
     return "(" + ddd + ") " + number.slice(0,-4) + "-" + number.slice(-4);
@@ -15,6 +17,17 @@
     window.storeMap = /montes claros/i.test(profile.city) ? {center:[-16.728,-43.863],zoom:13} :
       {center:[-14.235,-51.925],zoom:4};
     document.title = initialTitle.replace("Sensação Mix",profile.name);
+    if (favicon) {
+      if (profile.customLogo && profile.logo) {
+        favicon.removeAttribute("sizes");
+        favicon.removeAttribute("type");
+        favicon.href = profile.logo;
+      } else {
+        favicon.setAttribute("sizes","64x64");
+        favicon.setAttribute("type","image/png");
+        favicon.setAttribute("href",defaultFavicon);
+      }
+    }
     document.querySelectorAll("[data-store-name]").forEach(element => { element.textContent = profile.name; });
     document.querySelectorAll('img[src$="logo-sensacao-mix.webp"],img[data-store-logo]').forEach(image => {
       image.dataset.storeLogo = "";
