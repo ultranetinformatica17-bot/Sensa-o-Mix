@@ -31,6 +31,12 @@ const files = {
   "freegells-morango":"20231108_164350_freegellsmorango.jpeg"
 };
 const directory = "https://sensacaomix.rnsofthost.com.br/menume/files/sensacaomix/images/";
+const sodaIllustrations = {
+  "refri-200":"/bebida-refri-200-cartoon.jpg",
+  "refri-2l":"/bebida-refri-2l-cartoon.jpg",
+  "coke-1l":"/bebida-cola-1l-cartoon.jpg",
+  "coke-2l":"/bebida-cola-2l-cartoon.jpg"
+};
 // Thumbnails of photos published on Commons, with attribution for the storefront.
 const toppings = {
   "extra-granola":["4/43","Homemade_granola_(12272245254).jpg",330,"Karen and Brad Emerson","by/2.0"],
@@ -70,6 +76,7 @@ export function photoCredit(id) {
   return {author,license,source:"https://commons.wikimedia.org/wiki/File:" + encodeURIComponent(file)};
 }
 export function referencePhoto(id) {
+  if (Object.hasOwn(sodaIllustrations,id)) return sodaIllustrations[id];
   if (id === "extra-bis-branco") return bisBranco.url;
   if (Object.hasOwn(toppings,id)) {
     const [path,file,width] = toppings[id];
