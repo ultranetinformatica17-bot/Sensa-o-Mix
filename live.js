@@ -267,8 +267,9 @@
     const details = document.getElementById("store-order-info");
     const closed = store.acceptingOrders === false;
     details.dataset.closed = String(closed);
-    details.textContent = closed ? closedMessage : ["Aceitando pedidos",
+    const status = closed ? closedMessage : ["Loja aberta · Aceitando pedidos",
       store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
+    if (details.textContent !== status) details.textContent = status;
     renderDeliveryQuote();
     renderCart();
   }

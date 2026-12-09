@@ -28,18 +28,22 @@
   .compose-addon .addon-description{flex:1}.compose-addon .addon-photo{width:44px;height:44px;border-radius:8px;overflow:hidden;flex:none;background:var(--paper);display:grid;place-items:center}.compose-addon .addon-photo img{object-fit:contain}.photo-credits{margin-top:14px;font-size:12px}.photo-credits a{text-decoration:underline}.photo-credits summary{cursor:pointer}
   [hidden]{display:none!important}.topline .city-area{display:inline}
   @media(max-width:390px){.head-actions{flex-wrap:wrap;justify-content:flex-end}.head-actions .login-btn,.head-actions .cart-btn{height:34px}}
-  .store-order-info[data-closed="true"],#cart-order-status[data-closed="true"]{background:#fff2f2;color:#851d3c;border:1px solid #e8b4bf;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:750}
+  #cart-order-status[data-closed="true"]{background:#fff2f2;color:#851d3c;border:1px solid #e8b4bf;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:750}
   .pay-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .pay-grid .pay-option{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:5px;min-height:46px;padding:5px 7px;border-radius:9px;font-size:12px;font-weight:750}
   .pay-grid small{display:block;color:var(--muted);font-size:10px;font-weight:500}
   .pay-grid .pay-option input{position:absolute;inline-size:1px;block-size:1px;opacity:0}
   .pay-grid .pay-option:has(input:focus-visible){outline:2px solid var(--wine);outline-offset:2px}
   .pay-icon{font-size:16px;line-height:1}.pix-icon{color:#127e6e}
-  .header-delivery{display:flex;align-items:center;justify-content:flex-start;padding:0 0 8px}
+  .header-delivery{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;padding:0 0 8px}
+  .header-delivery .store-order-info{min-width:0;margin:0;padding:6px 10px;border:1px solid #a7d7b965;border-radius:9px;background:#b3f5c51a;color:#cffad9;font-size:13px;line-height:1.35}
+  .header-delivery .store-order-info[data-closed="true"]{color:#ffe1e6;background:#ffadc224;border-color:#ffb1c760}
+  .header-delivery .store-order-info:empty{display:none}
   .header-delivery button{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:34px;padding:5px 12px;border:1px solid #ffffff48;border-radius:9px;background:#ffffff0e;color:#fff;font-size:13px;text-align:left}
+  .header-delivery button[hidden]{display:none}
   .header-delivery button:hover{background:#ffffff1c}
   .header-delivery button:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
-  .header-delivery:has(button[hidden]){display:none}
+  .header-delivery:has(button[hidden]):has(.store-order-info:empty){display:none}
   .header-delivery strong{font-size:inherit}
   #delivery-quote-hint{color:#f7df99;white-space:normal}
   .delivery-quote-options{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
@@ -54,7 +58,11 @@
   .quote-search-status:empty{display:none}
   #quoteMapHint{margin:0 0 10px}
   #deliveryQuoteForm button:disabled{cursor:default;opacity:.55}
-  @media(max-width:620px){.header-delivery button{width:100%;justify-content:space-between;font-size:12px}}
+  @media(max-width:620px){
+    .header-delivery{flex-direction:column;align-items:stretch;gap:5px}
+    .header-delivery .store-order-info{font-size:12px}
+    .header-delivery button{width:100%;justify-content:space-between;font-size:12px}
+  }
   @media(max-width:360px){.pay-grid .pay-option{gap:4px;padding-inline:5px;font-size:11px}.pay-icon{font-size:14px}}
   .menu-toolbar{position:sticky;top:var(--menu-header-height,79px);z-index:21;padding:8px 0 4px;background:#fbf8fb;border-bottom:1px solid var(--line)}
   .menu-toolbar .filters{margin:0 0 6px}
@@ -78,6 +86,7 @@
     <nav class="nav"><a href="#promocoes">Promoções</a><a href="#acai">Açaí</a><a href="#hotdog">Hot dogs</a><a href="#bebidas">Bebidas</a></nav>
     <div class="head-actions"><a class="login-btn" href="./painel">Login</a><a class="login-btn" href="./conta">Pedidos</a><button class="cart-btn" id="openCart">Sacola <span class="cart-count" id="cartCount">0</span></button></div>
   </div><div class="wrap header-delivery">
+    <p class="store-order-info" id="store-order-info" role="status"></p>
     <button id="openDeliveryQuote" type="button" aria-haspopup="dialog" hidden>
       <strong>📍 Calcular taxa de entrega</strong><span id="delivery-quote-hint"></span>
     </button>
@@ -87,7 +96,7 @@
   <section class="benefits"><div class="wrap benefit-row"><div class="benefit"><i>🛵</i><span><strong>Peça pelo site</strong>Rápido e fácil</span></div><div class="benefit"><i>🥤</i><span><strong>Monte do seu jeito</strong>Adicionais e sabores</span></div><div class="benefit"><i>📍</i><span><strong>Delivery local</strong>Montes Claros</span></div><div class="benefit"><i>💳</i><span><strong>Pagamento flexível</strong>Escolha no pedido</span></div></div></section>
 
   <main class="main wrap" id="menu">
-    <p class="store-order-info" id="store-order-info" aria-live="polite"></p><div class="delivery-bar"><div class="delivery-place"><span class="pin">⌖</span><span><strong id="deliveryTitle">Onde vamos entregar?</strong><small id="deliverySubtitle">Informe seu endereço para conferir a entrega</small></span></div><button class="text-button" id="openLocation">Adicionar endereço</button></div>
+    <div class="delivery-bar"><div class="delivery-place"><span class="pin">⌖</span><span><strong id="deliveryTitle">Onde vamos entregar?</strong><small id="deliverySubtitle">Informe seu endereço para conferir a entrega</small></span></div><button class="text-button" id="openLocation">Adicionar endereço</button></div>
     <section id="cardapio">
       <div class="section-title"><div><h2>Cardápio</h2><p>Escolha seus favoritos e adicione à sacola</p></div></div>
       <div class="menu-toolbar" id="menuToolbar">
