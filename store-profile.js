@@ -7,7 +7,7 @@ const original = {
   name:"Sensação Mix", address:"Av. Imperatriz Leopoldina, 1235B", area:"Independência", city:"Montes Claros, MG",
   phone:"38999233510", instagram:"https://instagram.com/sorveteriasensacao", facebook:"https://facebook.com/sorveteriasensacao",
   primary:"#461044", accent:"#ffd52f", themed:false, minimumCents:1000, acceptingOrders:true,
-  heroGreeting:"", heroTitle:"", heroPromotion:"", deliveryRates:[], shakeFlavors:["Abacaxi ao vinho"]
+  heroMode:"phrase", heroGreeting:"", heroTitle:"", heroPromotion:"", deliveryRates:[], shakeFlavors:["Abacaxi ao vinho"]
 };
 
 export const neighborhoodKey = value => String(value || "").trim().normalize("NFD")
@@ -86,6 +86,7 @@ export async function saveProfile(request, db, json, readJson) {
   const shakeFlavors = input.shakeFlavors === undefined ? current.shakeFlavors : normalizeFlavors(input.shakeFlavors);
   if (!shakeFlavors) return json({error:"Confira os sabores do milk-shake. Use um sabor por linha, sem repetir."},400);
   const acceptingOrders = input.acceptingOrders ?? current.acceptingOrders;
+  const heroMode = input.heroMode ?? current.heroMode;
   const heroGreeting = String(input.heroGreeting ?? current.heroGreeting).trim();
   const heroTitle = String(input.heroTitle ?? current.heroTitle).trim();
   const heroPromotion = String(input.heroPromotion ?? current.heroPromotion).trim();
@@ -94,6 +95,9 @@ export async function saveProfile(request, db, json, readJson) {
   }
   if (heroGreeting.length>120 || heroTitle.length>85 || heroPromotion.length>100) {
     return json({error:"Encurte a saudação, o título ou a promoção do dia."},400);
+  }
+  if (!["phrase","promotion"].includes(heroMode) || (heroMode === "promotion" && !heroPromotion)) {
+    return json({error:"Escolha o conteúdo do banner e informe o texto da promoção antes de ativá-la."},400);
   }
   if (![primary,accent].every(value => /^#[a-f0-9]{6}$/i.test(value))) {
     return json({error:"Escolha cores válidas para a loja."},400);
@@ -115,7 +119,7 @@ export async function saveProfile(request, db, json, readJson) {
     }
   }
   const profile = JSON.stringify({name,address,area,city,phone,instagram,facebook,primary,accent,minimumCents,acceptingOrders,
-    heroGreeting,heroTitle,heroPromotion,deliveryRates,shakeFlavors,
+    heroMode,heroGreeting,heroTitle,heroPromotion,deliveryRates,shakeFlavors,
     themed:primary.toLowerCase() !== original.primary || accent.toLowerCase() !== original.accent || !!logoData || input.customLogo === true});
   if (logoData === undefined) {
     await db.prepare(`INSERT INTO store_profile(slot,profile) VALUES(1,?)

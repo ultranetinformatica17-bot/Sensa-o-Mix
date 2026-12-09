@@ -101,7 +101,13 @@ async function refresh() {
 }
 
 const storeForm = id("store-settings");
-const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent","heroGreeting","heroTitle","heroPromotion"];
+const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent","heroMode","heroGreeting","heroTitle","heroPromotion"];
+const bannerMode = storeForm.elements.heroMode;
+const promotionField = storeForm.elements.heroPromotion;
+function updateBannerFields() {
+  promotionField.required = bannerMode.value === "promotion";
+}
+bannerMode.onchange = updateBannerFields;
 const montesClarosNeighborhoods = [
   "Acácias","Alcides Rabelo","Alice Maia","Amazonas","Antônio Pimenta","Aparecida","Augusta Mota","Bela Paisagem","Bela Vista",
   "Canelas","Canelas II","Cândida Câmara","Carmelo","Centro","Chácara Ceres","Cidade Nova","Cidade Santa Maria","Clarice Athayde Vieira",
@@ -178,7 +184,9 @@ let readingLogo = false;
 function renderStoreSettings(profile) {
   pendingLogo = undefined;
   customLogo = profile.customLogo;
-  for (const name of storeFields) storeForm.elements[name].value = profile[name];
+  for (const name of storeFields) storeForm.elements[name].value = profile[name] ?? "";
+  bannerMode.value = profile.heroMode || "phrase";
+  updateBannerFields();
   storeForm.elements.minimum.value = (profile.minimumCents / 100).toFixed(2);
   rateField.value = (profile.deliveryRates || []).map(deliveryRateLine).join("\n");
   refreshNeighborhoods(profile.deliveryRates || []);

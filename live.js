@@ -263,6 +263,25 @@
       window.toast("Não foi possível consultar as taxas de entrega. Tente novamente.");
     } finally { deliveryQuoteButton.disabled = false; }
   };
+  const banner = document.querySelector(".hero");
+  const bannerGreeting = banner.querySelector(".eyebrow");
+  const bannerTitle = banner.querySelector("h1");
+  const defaultGreeting = bannerGreeting.textContent;
+  const defaultBannerTitle = [...bannerTitle.childNodes].map(node => node.cloneNode(true));
+  let shownBannerTitle;
+
+  function renderBanner() {
+    const promotion = store.heroMode === "promotion" ? store.heroPromotion : "";
+    const title = promotion || store.heroTitle || "";
+    banner.dataset.bannerMode = promotion ? "promotion" : "phrase";
+    const greeting = promotion ? "Promoção do dia" : store.heroGreeting || store.welcome || defaultGreeting;
+    if (bannerGreeting.textContent !== greeting) bannerGreeting.textContent = greeting;
+    if (shownBannerTitle === title) return;
+    if (title) bannerTitle.textContent = title;
+    else bannerTitle.replaceChildren(...defaultBannerTitle);
+    shownBannerTitle = title;
+  }
+
   function renderStoreOrderState() {
     const details = document.getElementById("store-order-info");
     const closed = store.acceptingOrders === false;
@@ -270,6 +289,7 @@
     const status = closed ? closedMessage : ["Loja aberta · Aceitando pedidos",
       store.minimumCents ? "Pedido mínimo " + money(store.minimumCents/100) : ""].filter(Boolean).join(" · ");
     if (details.textContent !== status) details.textContent = status;
+    renderBanner();
     renderDeliveryQuote();
     renderCart();
   }
@@ -277,8 +297,7 @@
     if (!storeStateRequest) {
       storeStateRequest = api("/loja").then(async response => {
         if (!response.ok) throw new Error("Não foi possível consultar se a loja está aberta. Tente novamente.");
-        const {acceptingOrders,minimumCents,deliveryRates} = await response.json();
-        store = {...store,acceptingOrders,minimumCents,deliveryRates};
+        store = {...store,...await response.json()};
         renderStoreOrderState();
       }).finally(() => { storeStateRequest = null; });
     }
@@ -286,10 +305,6 @@
   }
   storeSettings.then(profile => {
     store = profile;
-    const greeting = document.querySelector(".hero .eyebrow");
-    if (greeting && (store.heroGreeting || store.welcome)) greeting.textContent = store.heroGreeting || store.welcome;
-    if (store.heroTitle) document.querySelector(".hero h1").textContent = store.heroTitle;
-    if (store.heroPromotion) document.querySelector(".hero-ribbon").textContent = store.heroPromotion;
     renderStoreOrderState();
   });
   const syncStore = () => { if (!document.hidden) refreshStoreOrderState().catch(() => {}); };

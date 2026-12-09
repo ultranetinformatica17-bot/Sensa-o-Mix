@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./painel.css?v=pedidos4">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=1"></script>
-  <script src="./painel.js?v=sabores8" defer></script>
+  <script src="./painel.js?v=banner16" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -133,6 +133,19 @@
       <section id="settings-view" aria-labelledby="heading" hidden>
         <div class="surface printer-card">
           <form id="store-settings">
+            <fieldset>
+              <legend>Banner do cardápio</legend>
+              <label>O que mostrar no banner?
+                <select name="heroMode">
+                  <option value="phrase">Frase da loja</option>
+                  <option value="promotion">Promoção do dia</option>
+                </select>
+              </label>
+              <label>Saudação da tela inicial<input name="heroGreeting" maxlength="120" placeholder="Ex.: Seja bem-vindo à nossa loja!"></label>
+              <label>Frase da loja<input name="heroTitle" maxlength="85" placeholder="Seu momento mais gostoso"></label>
+              <label>Texto da promoção do dia<input name="heroPromotion" maxlength="100" placeholder="Ex.: Hoje, combo de 2 açaís por R$ 30"></label>
+              <small>Escolha o que deseja destacar e salve. Você pode voltar para a frase da loja a qualquer momento.</small>
+            </fieldset>
             <label class="check"><input name="acceptingOrders" type="checkbox"> Aceitar novos pedidos</label>
             <label>Pedido mínimo em reais<input name="minimum" type="number" min="0" max="5000" step="0.01" required></label>
             <fieldset>
@@ -155,10 +168,6 @@
               <textarea name="shakeFlavors" rows="5" maxlength="2500" placeholder="Um sabor por linha"></textarea>
             </label>
             <small>Digite um sabor por linha. Remova os sabores indisponíveis. Com a lista vazia, o milk-shake fica oculto do cardápio.</small>
-            <label>Saudação da tela inicial<input name="heroGreeting" maxlength="120" placeholder="Ex.: Seja bem-vindo à nossa loja!"></label>
-            <label>Título da tela inicial<input name="heroTitle" maxlength="85" placeholder="Seu momento mais gostoso"></label>
-            <label>Promoção do dia<input name="heroPromotion" maxlength="100" placeholder="Ex.: Hoje, combo de 2 açaís por R$ 30"></label>
-            <small>A promoção aparece no destaque da tela inicial. Deixe em branco para voltar ao texto padrão.</small>
             <label>Nome da loja<input name="name" required maxlength="80" autocomplete="organization"></label>
             <label>Endereço da loja<input name="address" required maxlength="180" autocomplete="street-address"></label>
             <div class="two-cols">
