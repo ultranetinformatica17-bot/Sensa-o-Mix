@@ -87,6 +87,7 @@
   #productSections>.menu-block{scroll-margin-top:calc(var(--menu-header-height,79px) + var(--menu-toolbar-height,102px) + 10px)}
   @media(max-width:620px){.menu-toolbar{top:var(--menu-header-height,67px)}.menu-toolbar .search{max-width:none}.menu-toolbar .cat-pill{padding:7px 12px}}
   @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+    .head-actions .login-btn{background:var(--yellow);border-color:var(--yellow);color:var(--plum)}
     .floating-cart{position:fixed;z-index:60;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(380px,calc(100% - 28px));min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border:0;border-radius:16px;background:var(--yellow);color:var(--plum);font-weight:850;box-shadow:0 8px 26px #2d082c45}
     .floating-cart[hidden],body:has(.drawer-backdrop.open,.modal-backdrop.open) .floating-cart{display:none}
     .floating-cart-label{display:flex;align-items:center;gap:9px}
