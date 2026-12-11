@@ -1,5 +1,6 @@
 const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções", "Vitamina de açaí", "Bomboniere"];
 const orderStatuses = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
+const pendingStatus = "Aguardando confirmação";
 const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp", settings:"Configurações da loja" };
 const printLabels = {
   waiting: "Aguardando", printing: "Enviando", sent: "Enviado ao Windows",
@@ -533,6 +534,7 @@ async function refreshOrders() {
 function renderOrders() {
   id("order-stats").hidden = orderScope !== "today";
   renderStats(id("order-stats"), [
+    [orderStats[pendingStatus] || 0, "Para analisar"],
     [orderStats.Recebido || 0, "Recebidos"],
     [orderStats["Em preparo"] || 0, "Em preparo"],
     [orderStats["Saiu para entrega"] || 0, "Em entrega"]
@@ -542,6 +544,8 @@ function renderOrders() {
   id("order-next").disabled = !ordersHaveMore;
   id("order-page").textContent = "Página " + (orderPage + 1);
   id("order-list").innerHTML = orders.map(order => {
+    const pending = order.status === pendingStatus;
+    const refused = order.status === "Recusado";
     const printState = order.printState || (order.printedAt ? "sent" : order.status === "Cancelado" ? "cancelled" : "waiting");
     const point = order.point;
     const map = point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
@@ -549,13 +553,16 @@ function renderOrders() {
     return `<article class="surface order-card">
       <header class="order-head"><div><h2>${escape(order.customer.name)}</h2><p class="order-meta">#${escape(order.id)} · ${dateTime.format(new Date(order.createdAt))}</p></div>
       <div><strong>${currency.format(order.total)}</strong>${order.deliveryFee != null ? '<p class="order-meta">Entrega: ' + currency.format(order.deliveryFee) + '</p>' : ''}
-      <div><span class="badge ${printState === "sent" ? "available" : ""}">${printLabels[printState] || "Aguardando"}</span></div></div></header>
+      <div><span class="badge ${printState === "sent" ? "available" : ""}">${pending || refused ? order.status : printLabels[printState] || "Aguardando"}</span></div></div></header>
       <p>${escape(order.customer.phone)} · ${escape(order.payment)} · ${order.fulfillment === "pickup" ? "Retirada" : "Entrega"}</p>
       <p>${escape(order.address)}${order.reference ? " · " + escape(order.reference) : ""} ${map}</p>
       <ul>${order.items.map(item => `<li>${item.qty}× ${escape(item.name)}${item.options?.length ? " · " + escape(item.options.join(", ")) : ""}</li>`).join("")}</ul>
       ${order.note ? `<p><strong>Observação:</strong> ${escape(order.note)}</p>` : ""}
-      <footer class="order-footer"><label>Status do pedido<select data-order="${escape(order.id)}">${orderStatuses.map(value => `<option ${order.status === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
-      <button type="button" class="secondary" data-print-order="${escape(order.id)}" ${order.status === "Cancelado" || printState === "printing" ? "disabled" : ""}>${order.printedAt ? "Reimprimir" : "Imprimir pedido"}</button></footer>
+      ${pending ? `<footer class="order-footer">
+        <button type="button" class="primary" data-decision="accept" data-decision-order="${escape(order.id)}">Aceitar pedido</button>
+        <button type="button" class="secondary" data-decision="refuse" data-decision-order="${escape(order.id)}">Recusar pedido</button>
+      </footer>` : refused ? "" : `<footer class="order-footer"><label>Status do pedido<select data-order="${escape(order.id)}">${orderStatuses.map(value => `<option ${order.status === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
+      <button type="button" class="secondary" data-print-order="${escape(order.id)}" ${order.status === "Cancelado" || printState === "printing" ? "disabled" : ""}>${order.printedAt ? "Reimprimir" : "Imprimir pedido"}</button></footer>`}
     </article>`;
   }).join("") || '<p class="empty">' + (orderScope === "today" && !id("order-search").value && !id("order-filter").value
     ? "Nenhum pedido recebido hoje." : "Nenhum pedido encontrado.") + '</p>';
@@ -613,7 +620,7 @@ categories.forEach(category => {
   id("category-filter").add(new Option(category));
   productForm.elements.cat.add(new Option(category));
 });
-orderStatuses.forEach(status => id("order-filter").add(new Option(status)));
+[pendingStatus,...orderStatuses,"Recusado"].forEach(status => id("order-filter").add(new Option(status)));
 document.querySelectorAll("[data-view]").forEach(button => button.onclick = () => setView(button.dataset.view));
 id("refresh").onclick = refresh;
 id("new-product").onclick = () => openEditor();
@@ -694,6 +701,22 @@ id("order-list").onchange = async event => {
   finally { select.disabled = false; }
 };
 id("order-list").onclick = async event => {
+  const decision = event.target.closest("[data-decision]");
+  if (decision) {
+    const accept = decision.dataset.decision === "accept";
+    if (!accept && !window.confirm("Recusar este pedido? O cliente verá a recusa no acompanhamento.")) return;
+    const buttons = decision.closest("footer").querySelectorAll("button");
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      await request("order-decision",{method:"POST",body:{id:decision.dataset.decisionOrder,accept}});
+      await refreshOrders();
+      notify(accept ? "Pedido aceito." : "Pedido recusado.");
+    } catch (error) {
+      await refreshOrders();
+      notify(error.message,true);
+    } finally { buttons.forEach(button => { button.disabled = false; }); }
+    return;
+  }
   const button = event.target.closest("[data-print-order]");
   if (!button) return;
   const order = orders.find(candidate => candidate.id === button.dataset.printOrder);

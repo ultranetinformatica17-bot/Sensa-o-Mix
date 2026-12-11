@@ -1,6 +1,6 @@
 import { normalizePhone } from "./customer-accounts.js";
 
-export const messageStages = { "Recebido":"received", "Em preparo":"preparing", "Saiu para entrega":"outgoing", "Entregue":"delivered" };
+export const messageStages = { "Aguardando confirmação":"received", "Recebido":"received", "Em preparo":"preparing", "Saiu para entrega":"outgoing", "Entregue":"delivered" };
 const defaults = {
   enabled:false, welcome:"Bem-vindo à Sensação Mix!",
   received:"sensacao_pedido_confirmacao", preparing:"sensacao_pedido_preparo", outgoing:"sensacao_pedido_entrega",
@@ -144,6 +144,7 @@ export function enqueueWhatsApp(db, id, status, transition = false) {
     SELECT o.id,?,'pending',?,? FROM orders o JOIN whatsapp_consent c ON c.order_id=o.id
     JOIN whatsapp_settings s ON s.slot=1 AND json_extract(s.config,'$.enabled')=1
     WHERE o.id=? AND o.status${transition ? "<>" : "="}? AND (?!='outgoing' OR o.fulfillment='delivery')
+    ${transition ? "AND o.status NOT IN ('Aguardando confirmação','Recusado')" : ""}
     AND (?!='delivered' OR json_extract(s.config,'$.delivered') IS NOT NULL)`)
     .bind(stage,now,now,id,status,stage,stage);
 }
@@ -202,7 +203,7 @@ export async function deliverWhatsApp(env, limit = 3) {
   const now = Date.now();
   await db.batch([
     db.prepare("UPDATE whatsapp_outbox SET state='review',detail='Envio interrompido; confira no WhatsApp.' WHERE state='sending' AND next_at<=?").bind(now),
-    db.prepare("UPDATE whatsapp_outbox SET state='skipped',detail='Pedido cancelado ou aviso vencido.' WHERE state='pending' AND (created_at<? OR order_id IN (SELECT id FROM orders WHERE status='Cancelado'))").bind(now-3_600_000)
+    db.prepare("UPDATE whatsapp_outbox SET state='skipped',detail='Pedido cancelado ou aviso vencido.' WHERE state='pending' AND (created_at<? OR order_id IN (SELECT id FROM orders WHERE status IN ('Cancelado','Recusado')))").bind(now-3_600_000)
   ]);
   for (let i=0;i<limit;i++) {
     const claimed = await db.prepare(`UPDATE whatsapp_outbox SET state='sending',next_at=?,attempts=attempts+1
@@ -213,7 +214,7 @@ export async function deliverWhatsApp(env, limit = 3) {
       RETURNING order_id,stage,attempts`).bind(now+120_000,Date.now()).first();
     if (!claimed) return;
     const order = await db.prepare("SELECT customer_name,customer_phone,items_json,total_cents,status FROM orders WHERE id=?").bind(claimed.order_id).first();
-    const result = !order || order.status === "Cancelado"
+    const result = !order || ["Cancelado","Recusado"].includes(order.status)
       ? {state:"skipped",detail:"Pedido cancelado."}
       : await send(connection,{...claimed,...order},config);
     await db.prepare("UPDATE whatsapp_outbox SET state=?,detail=?,next_at=? WHERE order_id=? AND stage=? AND state='sending'")

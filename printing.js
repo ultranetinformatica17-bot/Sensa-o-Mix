@@ -32,7 +32,7 @@ export async function adminPrint(request, db, path, json, readJson) {
         options(db),
         db.prepare("SELECT id,order_id,kind,created_at,state,error,finished_at FROM print_jobs ORDER BY created_at DESC,rowid DESC LIMIT 20").all(),
         db.prepare(`SELECT count(*) AS count FROM orders o WHERE o.printed_at IS NULL
-          AND o.status!='Cancelado' AND NOT EXISTS(SELECT 1 FROM print_jobs j WHERE j.order_id=o.id)`).first()
+          AND o.status NOT IN ('Cancelado','Aguardando confirmação','Recusado') AND NOT EXISTS(SELECT 1 FROM print_jobs j WHERE j.order_id=o.id)`).first()
       ]);
       return json({
         enabled: !!config.enabled, copies: config.copies,
@@ -69,7 +69,7 @@ export async function adminPrint(request, db, path, json, readJson) {
       if (!result.meta.changes) return json({error:"Já há uma comanda de teste na fila ou a impressora mudou. Atualize o painel."}, 409);
     } else if (kind === "reprint" && typeof orderId === "string") {
       const result = await db.prepare(`INSERT INTO print_jobs(id,order_id,kind,created_at,state,target)
-        SELECT ?,id,'reprint',?,'waiting',? FROM orders WHERE id=? AND status!='Cancelado'
+        SELECT ?,id,'reprint',?,'waiting',? FROM orders WHERE id=? AND status NOT IN ('Cancelado','Aguardando confirmação','Recusado')
         AND NOT EXISTS(SELECT 1 FROM print_jobs WHERE order_id=? AND state IN ('waiting','printing'))`)
         .bind(id, now, printer.device_id, orderId, orderId).run();
       if (!result.meta.changes) return json({error:"Pedido não encontrado ou já aguardando impressão."}, 409);
@@ -90,7 +90,7 @@ export async function agentPrint(request, db, path, json, readJson) {
     // Only the selected computer can reserve jobs, and each reservation is one atomic update.
     if (config.enabled) {
       await db.prepare(`INSERT OR IGNORE INTO print_jobs(id,order_id,kind,created_at,state)
-        SELECT 'auto-' || id,id,'order',?,'waiting' FROM orders o WHERE printed_at IS NULL AND status!='Cancelado'
+        SELECT 'auto-' || id,id,'order',?,'waiting' FROM orders o WHERE printed_at IS NULL AND status NOT IN ('Cancelado','Aguardando confirmação','Recusado')
         AND NOT EXISTS(SELECT 1 FROM print_jobs j WHERE j.order_id=o.id)
         ORDER BY o.created_at LIMIT 10`).bind(now).run();
     }
@@ -98,7 +98,8 @@ export async function agentPrint(request, db, path, json, readJson) {
     const job = await db.prepare(`UPDATE print_jobs SET state='printing',device_id=?,claim=?,claimed_at=?
       WHERE id=(SELECT j.id FROM print_jobs j LEFT JOIN orders o ON o.id=j.order_id
         WHERE j.state='waiting' AND (j.kind!='test' OR j.target=?)
-        AND (j.kind!='order' OR (?=1 AND o.printed_at IS NULL AND o.status!='Cancelado'))
+        AND (j.kind='test' OR o.status NOT IN ('Cancelado','Aguardando confirmação','Recusado'))
+        AND (j.kind!='order' OR (?=1 AND o.printed_at IS NULL))
         ORDER BY j.kind='order',j.created_at,j.rowid LIMIT 1)
       AND EXISTS(SELECT 1 FROM printer_selection WHERE slot=1 AND device_id=? AND printer_name=? AND layout=?)
       AND NOT EXISTS(SELECT 1 FROM print_jobs WHERE device_id=? AND state='printing' AND claimed_at>=?)

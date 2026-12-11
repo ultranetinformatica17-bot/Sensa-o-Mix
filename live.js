@@ -890,12 +890,16 @@
   };
 
   window.showLiveTracking = async order => {
-    window.openModal("Pedido recebido", '<div class="order-status" id="liveTrack"><p>Pedido <b>#' + safe(order.id) + '</b></p><span class="status-pill">' + safe(order.status) + '</span><p>Total: <b>' + money(order.total) + '</b></p><div class="notice">A loja recebeu seu pedido. O andamento será atualizado por aqui.</div><button class="full-btn" onclick="closeModal()">Voltar ao cardápio</button></div>');
+    window.openModal("Pedido enviado", '<div class="order-status" id="liveTrack"><p>Pedido <b>#' + safe(order.id) + '</b></p><span class="status-pill">' + safe(order.status) + '</span><p>Total: <b>' + money(order.total) + '</b></p><div class="notice" role="status">Aguarde a confirmação da loja.</div><button class="full-btn" onclick="closeModal()">Voltar ao cardápio</button></div>');
     const refresh = async () => {
       const response = await api("/orders/" + encodeURIComponent(order.id));
       if (!response.ok) return;
       const data = await response.json(), box = document.getElementById("liveTrack");
-      if (box) box.querySelector(".status-pill").textContent = data.status;
+      if (box) {
+        box.querySelector(".status-pill").textContent = data.status;
+        box.querySelector(".notice").textContent = data.status === "Aguardando confirmação" ? "Aguarde a confirmação da loja." :
+          data.status === "Recusado" ? "A loja não conseguiu aceitar seu pedido." : "Acompanhe aqui as atualizações do pedido.";
+      }
     };
     await refresh();
     const timer = setInterval(() => {

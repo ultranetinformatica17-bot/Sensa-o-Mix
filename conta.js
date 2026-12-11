@@ -122,7 +122,7 @@ async function readDeviceOrders() {
   }
   const orders = results.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
   return {
-    orders:orders.filter(order => ["Entregue","Cancelado"].includes(order.status) === (mode === "historico")),
+    orders:orders.filter(order => ["Entregue","Cancelado","Recusado"].includes(order.status) === (mode === "historico")),
     hasMore:false,
     incomplete:results.some(result => result.status === "rejected")
   };

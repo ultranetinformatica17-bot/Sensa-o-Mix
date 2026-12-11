@@ -114,7 +114,7 @@ export async function accountRequest(request, db, url, json, readJson) {
     const customer = await signedInCustomer(request, db, true);
     if (!customer) return json({customer:null});
     const address = await db.prepare(`SELECT o.address,o.reference FROM customer_order_access a JOIN orders o ON o.id=a.order_id
-      WHERE a.account_id=? AND o.fulfillment='delivery' AND o.status!='Cancelado'
+      WHERE a.account_id=? AND o.fulfillment='delivery' AND o.status NOT IN ('Cancelado','Recusado')
       ORDER BY a.created_at DESC LIMIT 1`).bind(customer.id).first();
     return json({customer:{name:customer.name,phone:customer.phone,...address}});
   }
@@ -187,7 +187,7 @@ export async function accountRequest(request, db, url, json, readJson) {
     const filter = mode === "history" ? "IN" : "NOT IN";
     const {results} = await db.prepare(`SELECT o.id,o.status,o.total_cents,o.fulfillment,o.items_json,o.created_at
       FROM customer_order_access a JOIN orders o ON o.id=a.order_id
-      WHERE a.account_id=? AND o.status ${filter} ('Entregue','Cancelado')
+      WHERE a.account_id=? AND o.status ${filter} ('Entregue','Cancelado','Recusado')
       ORDER BY a.created_at DESC,a.order_id DESC LIMIT 16 OFFSET ?`).bind(customer.id,(page-1)*15).all();
     return json({hasMore:results.length>15,orders:results.slice(0,15).map(row => ({
       id:row.id,status:row.status,total:row.total_cents/100,fulfillment:row.fulfillment,createdAt:row.created_at,

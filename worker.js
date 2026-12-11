@@ -6,6 +6,8 @@ import { profileSchema, readProfile, readLogo, saveProfile, setOrderAvailability
 import { optionsFor, toppingGroup, priceItem } from "./order-options.js";
 import { referencePhoto, photoCredit } from "./catalog-photos.js";
 const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
+const pendingStatus = "Aguardando confirmação";
+const refusedStatus = "Recusado";
 const localDay = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"});
 const accentVariants = {a:"aáàâãäÁÀÂÃÄ",e:"eéèêëÉÈÊË",i:"iíìîïÍÌÎÏ",o:"oóòôõöÓÒÔÕÖ",u:"uúùûüÚÙÛÜ",c:"cçÇ"};
 function orderSearchPattern(query) {
@@ -26,17 +28,17 @@ async function listAdminOrders(db, params) {
     const boundary = start.toISOString();
     if (scope === "today") {
       const end = new Date(start.getTime() + 86400000).toISOString();
-      conditions.push("o.created_at >= ? AND o.created_at < ?");
-      args.push(boundary,end);
-      const counts = await db.prepare("SELECT status,COUNT(*) AS count FROM orders WHERE created_at >= ? AND created_at < ? GROUP BY status")
-        .bind(boundary,end).all();
+      conditions.push("((o.created_at >= ? AND o.created_at < ?) OR o.status=?)");
+      args.push(boundary,end,pendingStatus);
+      const counts = await db.prepare("SELECT status,COUNT(*) AS count FROM orders WHERE (created_at >= ? AND created_at < ?) OR status=? GROUP BY status")
+        .bind(boundary,end,pendingStatus).all();
       stats = Object.fromEntries(counts.results.map(row => [row.status,row.count]));
     } else {
       conditions.push("o.created_at < ?");
       args.push(boundary);
     }
     const status = params.get("status");
-    if (ORDER_STATUSES.includes(status)) {
+    if (ORDER_STATUSES.includes(status) || [pendingStatus,refusedStatus].includes(status)) {
       conditions.push("o.status=?");
       args.push(status);
     }
@@ -52,7 +54,7 @@ async function listAdminOrders(db, params) {
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const rows = await db.prepare(`SELECT o.*,d.fee_cents,d.neighborhood,(SELECT j.state FROM print_jobs j WHERE j.order_id=o.id
     ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1) AS print_state FROM orders o LEFT JOIN order_delivery d ON d.order_id=o.id ${where}
-    ORDER BY o.created_at DESC,o.id DESC LIMIT ? OFFSET ?`)
+    ORDER BY (o.status='Aguardando confirmação') DESC,o.created_at DESC,o.id DESC LIMIT ? OFFSET ?`)
     .bind(...args,limit + Number(paginated),paginated ? page*limit : 0).all();
   const orders = rows.results.slice(0,limit).map(row => ({
     id: row.id, createdAt: row.created_at, status: row.status, total: row.total_cents / 100, printedAt: row.printed_at, printState: row.print_state,
@@ -83,6 +85,7 @@ async function initDb(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_phone TEXT NOT NULL,customer_name TEXT NOT NULL,fulfillment TEXT NOT NULL,address TEXT NOT NULL,reference TEXT NOT NULL,point_json TEXT,payment TEXT NOT NULL,note TEXT NOT NULL,items_json TEXT NOT NULL,total_cents INTEGER NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,printed_at TEXT)"),
     db.prepare("CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at DESC)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_delivery(order_id TEXT PRIMARY KEY,neighborhood TEXT NOT NULL,fee_cents INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS order_stock_reservations(order_id TEXT PRIMARY KEY,quantities TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,expires_at TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_devices(id TEXT PRIMARY KEY,label TEXT NOT NULL,names_json TEXT NOT NULL,seen_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS printer_selection(slot INTEGER PRIMARY KEY,device_id TEXT NOT NULL,printer_name TEXT NOT NULL,layout TEXT NOT NULL)"),
@@ -149,7 +152,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=bairros27" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=aceite31" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -253,17 +256,20 @@ async function fetchHandler(request, env, ctx) {
       ).bind(catalog.get(productId).price_cents, qty, productId));
       try {
         await env.DB.batch([
+          env.DB.prepare(`INSERT INTO order_stock_reservations(order_id,quantities)
+            SELECT ?,json_group_object(q.key,q.value) FROM json_each(?) q JOIN catalog c ON c.id=q.key WHERE c.stock IS NOT NULL`)
+            .bind(id,JSON.stringify(Object.fromEntries(quantities))),
           ...updateStock,
           env.DB.prepare("INSERT INTO customers(phone,name,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at").bind(phone, name, now, now),
           env.DB.prepare(`INSERT INTO orders(id,customer_phone,customer_name,fulfillment,address,reference,point_json,payment,note,items_json,total_cents,status,created_at,printed_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,CASE WHEN (SELECT json_extract(profile,'$.acceptingOrders') FROM store_profile WHERE slot=1)=0 THEN NULL ELSE ? END,?,NULL)`)
-            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), totalCents, "Recebido", now),
+            .bind(id, phone, name, fulfillment, address, String(input.reference || "").slice(0, 200), JSON.stringify(input.point || null), payment, String(input.note || "").slice(0, 500), JSON.stringify(items), totalCents, pendingStatus, now),
           ...(deliveryRate ? [env.DB.prepare("INSERT INTO order_delivery(order_id,neighborhood,fee_cents) VALUES(?,?,?)")
             .bind(id,deliveryRate.neighborhood,deliveryRate.cents)] : []),
           ...(account ? [env.DB.prepare("INSERT INTO customer_order_access(order_id,account_id,created_at) VALUES(?,?,?)").bind(id,account.id,now)] : []),
           ...(input.whatsappConsent === true ? [
             env.DB.prepare("INSERT INTO whatsapp_consent(order_id) VALUES(?)").bind(id),
-            enqueueWhatsApp(env.DB,id,"Recebido")
+            enqueueWhatsApp(env.DB,id,pendingStatus)
           ] : [])
         ]);
       } catch (error) {
@@ -274,7 +280,7 @@ async function fetchHandler(request, env, ctx) {
         throw error;
       }
       if (input.whatsappConsent === true) notifyOnWhatsApp(env,ctx);
-      return json({ ok: true, order: { id, createdAt: now, status: "Recebido", total: totalCents / 100 } }, 201);
+      return json({ ok: true, order: { id, createdAt: now, status: pendingStatus, total: totalCents / 100 } }, 201);
     }
 
     const publicOrder = url.pathname.match(/^\/api\/orders\/([A-Z0-9]+)$/i);
@@ -406,11 +412,30 @@ async function fetchHandler(request, env, ctx) {
       if (url.pathname === "/api/admin/orders" && request.method === "GET") {
         return json(await listAdminOrders(env.DB,url.searchParams));
       }
+      if (url.pathname === "/api/admin/order-decision" && request.method === "POST") {
+        const { id, accept } = await readJson(request, 5000);
+        if (typeof id !== "string" || typeof accept !== "boolean") return json({error:"Informe o pedido e a decisão."},400);
+        const next = accept ? "Recebido" : refusedStatus;
+        const statements = [];
+        if (!accept) statements.push(env.DB.prepare(`UPDATE catalog SET stock=stock+(
+          SELECT q.value FROM order_stock_reservations r,json_each(r.quantities) q WHERE r.order_id=? AND q.key=catalog.id)
+          WHERE stock IS NOT NULL AND id IN (
+            SELECT q.key FROM order_stock_reservations r,json_each(r.quantities) q
+            JOIN orders o ON o.id=r.order_id WHERE r.order_id=? AND o.status=?)`).bind(id,id,pendingStatus));
+        statements.push(
+          env.DB.prepare("DELETE FROM order_stock_reservations WHERE order_id=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status=?)")
+            .bind(id,id,pendingStatus),
+          env.DB.prepare("UPDATE orders SET status=? WHERE id=? AND status=?").bind(next,id,pendingStatus)
+        );
+        const results = await env.DB.batch(statements);
+        if (!results.at(-1).meta.changes) return json({error:"Este pedido já foi analisado. Atualize a lista."},409);
+        return json({ok:true,status:next});
+      }
       if (url.pathname === "/api/admin/status" && request.method === "PATCH") {
         const input = await readJson(request, 5000);
         if (!ORDER_STATUSES.includes(input.status)) return json({ error: "Status inválido." }, 400);
         const id = String(input.id || "");
-        const update = env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(input.status, id);
+        const update = env.DB.prepare("UPDATE orders SET status=? WHERE id=? AND status NOT IN (?,?)").bind(input.status, id,pendingStatus,refusedStatus);
         let result;
         if (Object.hasOwn(messageStages,input.status)) {
           [,result] = await env.DB.batch([enqueueWhatsApp(env.DB,id,input.status,true),update]);
@@ -420,7 +445,8 @@ async function fetchHandler(request, env, ctx) {
           update, env.DB.prepare("UPDATE print_jobs SET state='cancelled' WHERE order_id=? AND state='waiting'").bind(id)
           ]))[0] : await update.run();
         }
-        return json({ ok: result.meta.changes > 0 });
+        if (!result.meta.changes) return json({error:"Aceite ou recuse o pedido pendente antes de mudar o status."},409);
+        return json({ok:true});
       }
       if (url.pathname === "/api/admin/photos" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT product_id,data_url FROM product_photos").all();
@@ -479,7 +505,7 @@ async function fetchHandler(request, env, ctx) {
       if (!env.PRINTER_TOKEN || request.headers.get("authorization") !== "Bearer " + env.PRINTER_TOKEN) return json({ error: "Impressora não autorizada." }, 401);
       const settings = await env.DB.prepare("SELECT enabled FROM print_options WHERE slot=1").first();
       if (settings?.enabled === 0) return json([]);
-      const rows = await env.DB.prepare("SELECT * FROM orders WHERE printed_at IS NULL AND status!='Cancelado' AND NOT EXISTS (SELECT 1 FROM print_jobs WHERE order_id=orders.id) ORDER BY created_at LIMIT 10").all();
+      const rows = await env.DB.prepare("SELECT * FROM orders WHERE printed_at IS NULL AND status NOT IN ('Cancelado',?,?) AND NOT EXISTS (SELECT 1 FROM print_jobs WHERE order_id=orders.id) ORDER BY created_at LIMIT 10").bind(pendingStatus,refusedStatus).all();
       return json((rows.results || []).map(row => ({
         id: row.id, createdAt: row.created_at, total: row.total_cents / 100,
         customer: { name: row.customer_name, phone: row.customer_phone }, fulfillment: row.fulfillment,
@@ -489,7 +515,7 @@ async function fetchHandler(request, env, ctx) {
     if (url.pathname === "/api/print/ack" && request.method === "POST") {
       if (!env.PRINTER_TOKEN || request.headers.get("authorization") !== "Bearer " + env.PRINTER_TOKEN) return json({ error: "Impressora não autorizada." }, 401);
       const input = await readJson(request, 5000);
-      await env.DB.prepare("UPDATE orders SET printed_at=? WHERE id=? AND printed_at IS NULL").bind(new Date().toISOString(), String(input.id || "")).run();
+      await env.DB.prepare("UPDATE orders SET printed_at=? WHERE id=? AND printed_at IS NULL AND status NOT IN (?,?)").bind(new Date().toISOString(), String(input.id || ""),pendingStatus,refusedStatus).run();
       return json({ ok: true });
     }
     return json({ error: "Rota não encontrada." }, 404);
