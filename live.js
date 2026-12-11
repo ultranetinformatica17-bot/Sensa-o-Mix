@@ -90,6 +90,34 @@
     return match ? {lat:match[1],lng:match[2]} : null;
   }
 
+  async function addPostalMapPoint(address) {
+    const areaPoint = cityKey(address.city) === "montes claros" ?
+      await neighborhoodMapPoint(address.neighborhood).catch(() => null) : null;
+    const atPostalPoint = Boolean(address.point && (!areaPoint ||
+      Math.hypot(address.point.lat - areaPoint.lat,address.point.lng - areaPoint.lng) <= .015));
+    return {...address,atPostalPoint,mapPoint:atPostalPoint ? address.point : areaPoint};
+  }
+
+  function showPostalMap(preview, hint, postal) {
+    preview.hidden = !postal;
+    if (!postal) return;
+    const point = postal.mapPoint;
+    const mapElement = preview.querySelector("#map");
+    mapElement.hidden = !point;
+    if (!point) {
+      hint.textContent = "Mapa indisponível para este CEP. Confira o endereço acima.";
+      return;
+    }
+    const zoom = postal.atPostalPoint ? 16 : 14;
+    hint.textContent = postal.atPostalPoint ? "Localização aproximada do CEP. Confira a rua e o número acima." :
+      "Localização aproximada do bairro. Confira o endereço acima.";
+    initMap({point,zoom,readOnly:true});
+    if (!map) return;
+    map.setView(point,zoom);
+    marker.setLatLng(point);
+    requestAnimationFrame(() => map?.invalidateSize());
+  }
+
   function renderDeliveryQuote() {
     const rates = deliveryRates();
     const hint = document.getElementById("delivery-quote-hint");
@@ -175,20 +203,7 @@
 
       function showPostalAddress() {
         searchStatus.textContent = resolved ? [resolved.street,resolved.neighborhood,resolved.city].join(" · ") : "";
-        preview.hidden = !resolved?.mapPoint;
-        if (!resolved) return;
-        if (!resolved.mapPoint) {
-          searchStatus.textContent += ". O CEP foi encontrado, mas a localização no mapa está indisponível.";
-          return;
-        }
-        const point = resolved.mapPoint;
-        const zoom = resolved.atPostalPoint ? 16 : 14;
-        mapHint.textContent = resolved.atPostalPoint ? "Localização aproximada do CEP. Confira a rua e o número acima." :
-          "Visão aproximada do bairro. Confira o endereço encontrado acima.";
-        initMap({point,zoom,readOnly:true});
-        if (!map) return;
-        map.setView(point,zoom);
-        marker.setLatLng(point);
+        showPostalMap(preview,mapHint,resolved);
       }
 
       cep.addEventListener("input", () => {
@@ -218,16 +233,11 @@
         updateQuote();
         searchStatus.textContent = "Buscando CEP…";
         try {
-          const address = await resolveDeliveryPostal(digits);
+          const address = await addPostalMapPoint(await resolveDeliveryPostal(digits));
           const stillSearching = () => cepDigits(cep.value) === digits && !cep.disabled &&
             form.isConnected && form.closest(".modal-backdrop")?.classList.contains("open");
           if (!stillSearching()) return;
-          const areaPoint = cityKey(address.city) === "montes claros" ?
-            await neighborhoodMapPoint(address.neighborhood).catch(() => null) : null;
-          if (!stillSearching()) return;
-          const atPostalPoint = Boolean(address.point && (!areaPoint ||
-            Math.hypot(address.point.lat - areaPoint.lat,address.point.lng - areaPoint.lng) <= .015));
-          resolved = {...address,cep:digits,atPostalPoint,mapPoint:atPostalPoint ? address.point : areaPoint,
+          resolved = {...address,
             neighborhood:rateNames.get(deliveryKey(address.neighborhood)) || address.neighborhood};
           showPostalAddress();
           number.focus();
@@ -311,7 +321,7 @@
   });
   const syncStore = () => { if (!document.hidden) refreshStoreOrderState().catch(() => {}); };
   document.addEventListener("visibilitychange",syncStore);
-  for (const id of ["openCart","mobileCart"]) document.getElementById(id)?.addEventListener("click",syncStore);
+  document.getElementById("mobileCart").addEventListener("click",syncStore);
   setInterval(syncStore,30000);
   window.productPhoto = product => product.photo
     ? '<img class="product-photo" src="' + safe(product.photo) + '" alt="' + safe(product.name) + '" data-placeholder="' +
@@ -577,6 +587,10 @@
         </div>
       </div>
       <output class="quote-search-status" aria-live="polite"></output>
+      <div id="checkoutMapPreview" hidden>
+        <div id="map" aria-label="Localização aproximada do endereço"></div>
+        <p class="map-hint"></p>
+      </div>
       <input type="hidden" name="custAddress" id="custAddress">
       <input type="hidden" name="deliveryNeighborhood">
     `;
@@ -586,6 +600,8 @@
     const neighborhood = form.elements.deliveryNeighborhood;
     const find = fields.querySelector("button");
     const status = fields.querySelector("output");
+    const preview = fields.querySelector("#checkoutMapPreview");
+    const mapHint = preview.querySelector(".map-hint");
     const totalRow = form.querySelector(".total-row");
     const summary = document.createElement("p");
     summary.className = "small-note";
@@ -593,6 +609,7 @@
     const notice = totalRow.nextElementSibling;
     const subtotal = cart.reduce((sum,item)=>sum+Math.round(item.price*100)*item.qty,0);
     let resolved = null;
+    let displayedPostal = null;
     let pending = null;
     let error = "";
     const saved = (deliveryPreference.address || savedAddress).match(/,\s*([^,]+),\s*[^,]+,\s*CEP\s*(\d{5}-?\d{3})$/i);
@@ -617,6 +634,10 @@
         status.textContent = description + (rates.size && !rateName ? " · Bairro sem entrega cadastrada." :
           rateName ? " · Entrega: " + feeLabel(rate) : "");
       } else status.textContent = error || (find.disabled ? "Buscando CEP…" : "");
+      if (postal !== displayedPostal) {
+        displayedPostal = postal;
+        showPostalMap(preview,mapHint,postal);
+      }
       form.dataset.deliveryFee = rate == null ? "" : String(rate);
       summary.textContent = rate == null ? "" : "Produtos " + money(subtotal/100) + " + entrega " + money(rate/100);
       summary.hidden = rate == null || pickup;
@@ -635,7 +656,7 @@
       error = "";
       const request = {cep:digits};
       pending = request;
-      request.promise = resolveDeliveryPostal(digits).then(postal => {
+      request.promise = resolveDeliveryPostal(digits).then(addPostalMapPoint).then(postal => {
         if (pending === request && cepDigits(cep.value) === digits) resolved = postal;
       }).catch(failure => {
         if (pending === request && cepDigits(cep.value) === digits) {
@@ -757,7 +778,7 @@
       profile = await readCustomer();
     }
     catch (error) { window.toast(error.message); return; }
-    oldCheckout();
+    oldCheckout(true);
     pickedPoint = null;
     const receiving = document.getElementById("fulfillment");
     if (receiving && deliveryPreference.fulfillment === "pickup") {
