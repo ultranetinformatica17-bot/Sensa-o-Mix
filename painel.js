@@ -310,14 +310,17 @@ storeForm.onsubmit = async event => {
   finally { button.disabled = false; }
 };
 
-function renderWhatsApp({config,connected,activity}) {
+function renderWhatsApp({config,connected,activity,phoneId,displayPhone}) {
+  const connectionFields = id("whatsapp-connect").elements;
+  connectionFields.phoneId.value = phoneId || "";
+  connectionFields.phoneId.required = !phoneId;
   const fields = id("whatsapp-options").elements;
   fields.enabled.disabled = !connected;
   fields.enabled.checked = connected && config.enabled;
   for (const key of ["welcome","received","preparing","outgoing"]) fields[key].value = config[key];
   id("whatsapp-connection").textContent = connected
-    ? "Credenciais cadastradas. Ative os envios após a aprovação dos três modelos na Meta."
-    : "Conexão pendente. Configure WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID no Cloudflare.";
+    ? displayPhone ? "Número validado na Meta: " + displayPhone + "." : "Credenciais cadastradas. Valide e salve o token aqui se quiser atualizar a conexão."
+    : "Conexão pendente. Cole o token e informe o ID do número no formulário abaixo.";
   const stages = {received:"Recebido",preparing:"Em preparo",outgoing:"Saiu para entrega"};
   const states = {pending:"Aguardando",sending:"Enviando",accepted:"Aceito pela Meta",failed:"Falhou",review:"Conferir envio",skipped:"Ignorado"};
   id("whatsapp-activity").innerHTML = activity.length ? activity.map(entry => `<article class="print-job">
@@ -326,6 +329,23 @@ function renderWhatsApp({config,connected,activity}) {
     <p>${dateTime.format(entry.created_at)}${entry.detail ? " • " + escape(entry.detail) : ""}</p>
     </article>`).join("") : "<p>Nenhum aviso enviado até agora.</p>";
 }
+
+id("whatsapp-connect").onsubmit = async event => {
+  event.preventDefault();
+  const fields = event.currentTarget.elements;
+  const button = event.submitter;
+  const result = id("whatsapp-connect-result");
+  result.hidden = false;
+  result.textContent = "Validando o número na Meta…";
+  button.disabled = true;
+  try {
+    await request("whatsapp",{method:"POST",body:{token:fields.token.value,phoneId:fields.phoneId.value.trim()}});
+    fields.token.value = "";
+    renderWhatsApp(await request("whatsapp"));
+    result.textContent = "Conexão salva. Ative os avisos após a aprovação dos modelos de mensagem na Meta.";
+  } catch (error) { result.textContent = error.message; }
+  finally { button.disabled = false; }
+};
 
 id("whatsapp-options").onsubmit = async event => {
   event.preventDefault();

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="./painel.css?v=bairros27">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=icone2"></script>
-  <script src="./painel.js?v=bairros27" defer></script>
+  <script src="./painel.js?v=whatsapp28" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -114,8 +114,18 @@
       </section>
       <section id="whatsapp-view" aria-labelledby="heading" hidden>
         <div class="surface printer-card">
-          <h2>Mensagens do pedido</h2>
+          <h2>Conexão com a Meta</h2>
           <p id="whatsapp-connection" role="status"></p>
+          <form id="whatsapp-connect" autocomplete="off">
+            <label>Token de acesso da Meta<input name="token" type="password" autocomplete="off" maxlength="4096" required></label>
+            <label>ID do número de telefone na Meta<input name="phoneId" inputmode="numeric" pattern="[0-9]{5,30}" maxlength="30" required></label>
+            <small>Copie o ID em WhatsApp → Configuração da API, na Meta. Ele fica salvo para as próximas trocas de token.</small>
+            <button class="primary" type="submit">Validar e salvar conexão</button>
+            <p id="whatsapp-connect-result" class="status-message" role="status" hidden></p>
+          </form>
+        </div>
+        <div class="surface printer-card">
+          <h2>Mensagens do pedido</h2>
           <form id="whatsapp-options">
             <label class="check"><input name="enabled" type="checkbox"> Enviar avisos automáticos pelo WhatsApp</label>
             <label>Frase de boas-vindas no cardápio<input name="welcome" maxlength="120" required></label>

@@ -141,9 +141,7 @@ async function adminOk(request, db) {
   return !!row && row.expires_at > new Date().toISOString();
 }
 function notifyOnWhatsApp(env, ctx) {
-  if (env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
-    ctx?.waitUntil(deliverWhatsApp(env).catch(() => console.error("Falha ao processar a fila do WhatsApp.")));
-  }
+  ctx?.waitUntil(deliverWhatsApp(env).catch(() => console.error("Falha ao processar a fila do WhatsApp.")));
 }
 async function fetchHandler(request, env, ctx) {
   const url = new URL(request.url);
@@ -296,7 +294,7 @@ async function fetchHandler(request, env, ctx) {
 
     if (url.pathname.startsWith("/api/admin/")) {
       if (!await adminOk(request, env.DB)) return json({ error: "Sessão expirada. Entre novamente." }, 401);
-      if (url.pathname === "/api/admin/whatsapp" && ["GET","PUT"].includes(request.method)) return await whatsappAdmin(request,env,json,readJson);
+      if (url.pathname === "/api/admin/whatsapp" && ["GET","POST","PUT"].includes(request.method)) return await whatsappAdmin(request,env,json,readJson);
       if (url.pathname === "/api/admin/store-profile") {
         if (request.method === "GET") return json(await readProfile(env.DB));
         if (request.method === "PUT") return saveProfile(request,env.DB,json,readJson);
@@ -502,7 +500,7 @@ async function fetchHandler(request, env, ctx) {
 export default {
   fetch:fetchHandler,
   async scheduled(controller,env) {
-    if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) return;
+    if (!env.DB) return;
     await env.DB.batch(whatsappSchema(env.DB));
     await deliverWhatsApp(env,10);
   }
