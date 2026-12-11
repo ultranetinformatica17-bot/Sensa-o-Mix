@@ -108,3 +108,4 @@ dialog::backdrop{background:#230b22a8}
 .delivery-neighborhood-row label.check{margin:0;overflow-wrap:anywhere}
 .delivery-neighborhood-row input[data-fee]{width:100%;min-width:0}
 #printer-find-status:empty{display:none}
+.meta-link{display:inline-block;width:fit-content;padding:10px 14px;border-radius:11px;color:inherit;text-decoration:none;font-weight:700}
