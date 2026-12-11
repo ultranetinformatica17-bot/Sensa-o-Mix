@@ -61,6 +61,24 @@
     }
   }
 
+  async function resolveDeliveryPostal(cep) {
+    const address = await findPostalAddress(cep);
+    if (!address) throw new Error("CEP não encontrado. Confira os números e tente novamente.");
+    const storeCity = store.city || "Montes Claros, MG";
+    const storeState = storeCity.match(/(?:[,/]|\s+-)\s*([a-z]{2})$/i)?.[1].toUpperCase();
+    if (cityKey(address.city) !== cityKey(storeCity) || (storeState && address.state && address.state !== storeState)) {
+      throw new Error("Este CEP fica fora da cidade atendida pela loja.");
+    }
+    if (!address.street || !address.neighborhood) {
+      throw new Error("Esse CEP não informa a rua e o bairro. Digite o CEP específico da sua rua.");
+    }
+    return {...address,cep};
+  }
+
+  function formatDeliveryAddress(postal,number) {
+    return [postal.street,number,postal.neighborhood,"CEP " + formatCep(postal.cep)].join(", ");
+  }
+
   async function neighborhoodMapPoint(neighborhood) {
     if (!mapNeighborhoods) {
       const response = await fetch("/bairros-montes-claros.json");
@@ -200,24 +218,10 @@
         updateQuote();
         searchStatus.textContent = "Buscando CEP…";
         try {
-          const address = await findPostalAddress(digits);
+          const address = await resolveDeliveryPostal(digits);
           const stillSearching = () => cepDigits(cep.value) === digits && !cep.disabled &&
             form.isConnected && form.closest(".modal-backdrop")?.classList.contains("open");
           if (!stillSearching()) return;
-          if (!address) {
-            searchStatus.textContent = "CEP não encontrado. Confira os números e tente novamente.";
-            return;
-          }
-          const storeCity = store.city || "Montes Claros, MG";
-          const storeState = storeCity.match(/(?:[,/]|\s+-)\s*([a-z]{2})$/i)?.[1].toUpperCase();
-          if (cityKey(address.city) !== cityKey(storeCity) || (storeState && address.state && address.state !== storeState)) {
-            searchStatus.textContent = "Este CEP fica fora da cidade atendida pela loja.";
-            return;
-          }
-          if (!address.street || !address.neighborhood) {
-            searchStatus.textContent = "Esse CEP não informa a rua e o bairro. Digite o CEP específico da sua rua.";
-            return;
-          }
           const areaPoint = cityKey(address.city) === "montes claros" ?
             await neighborhoodMapPoint(address.neighborhood).catch(() => null) : null;
           if (!stillSearching()) return;
@@ -227,8 +231,9 @@
             neighborhood:rateNames.get(deliveryKey(address.neighborhood)) || address.neighborhood};
           showPostalAddress();
           number.focus();
-        } catch {
-          searchStatus.textContent = "Não foi possível consultar o CEP agora. Tente novamente.";
+        } catch (error) {
+          searchStatus.textContent = error instanceof TypeError || error.name === "TimeoutError" ?
+            "Não foi possível consultar o CEP agora. Tente novamente." : error.message;
         } finally {
           busy = false;
           if (form.isConnected) updateQuote();
@@ -245,7 +250,7 @@
         const fulfillment = form.elements.mode.value;
         deliveryPreference = fulfillment === "pickup" ? {...deliveryPreference,fulfillment} : {
           fulfillment,postal:resolved,neighborhood:resolved.neighborhood,street:resolved.street,number:number.value.trim(),
-          address:[resolved.street,number.value.trim(),resolved.neighborhood,"CEP " + formatCep(resolved.cep)].join(", "),
+          address:formatDeliveryAddress(resolved,number.value.trim()),
           point:null
         };
         try { localStorage.setItem("sm-delivery-preference",JSON.stringify(deliveryPreference)); } catch {}
@@ -554,68 +559,121 @@
   }
 
   function checkoutDelivery(form,deliveryStep) {
-    const address = form.elements.custAddress;
     const fulfillment = form.elements.fulfillment;
-    const neighborhood = document.createElement("select");
-    neighborhood.id = neighborhood.name = "deliveryNeighborhood";
-    neighborhood.autocomplete = "address-level3";
-    const field = document.createElement("div");
-    field.className = "field";
-    const label = document.createElement("label");
-    label.htmlFor = neighborhood.id;
-    label.textContent = "Bairro da entrega";
-    const status = document.createElement("p");
-    status.className = "small-note";
-    status.setAttribute("role","status");
-    field.append(label,neighborhood,status);
-    address.closest(".field").after(field);
-
+    const savedAddress = form.elements.custAddress.value;
+    const fields = document.getElementById("addressFields");
+    fields.innerHTML = `
+      <div class="quote-search-row">
+        <div class="field">
+          <label for="checkoutCep">CEP</label>
+          <div class="quote-search-row">
+            <input id="checkoutCep" name="cep" maxlength="9" inputmode="numeric" autocomplete="postal-code" placeholder="00000-000" pattern="[0-9]{5}-[0-9]{3}">
+            <button class="quote-search-button" type="button" aria-label="Buscar CEP">🔍</button>
+          </div>
+        </div>
+        <div class="field quote-number">
+          <label for="checkoutNumber">Número</label>
+          <input id="checkoutNumber" name="number" maxlength="20" placeholder="Ex. 123" pattern=".*[^ ].*">
+        </div>
+      </div>
+      <output class="quote-search-status" aria-live="polite"></output>
+      <input type="hidden" name="custAddress" id="custAddress">
+      <input type="hidden" name="deliveryNeighborhood">
+    `;
+    const cep = form.elements.cep;
+    const number = form.elements.number;
+    const address = form.elements.custAddress;
+    const neighborhood = form.elements.deliveryNeighborhood;
+    const find = fields.querySelector("button");
+    const status = fields.querySelector("output");
     const totalRow = form.querySelector(".total-row");
     const summary = document.createElement("p");
     summary.className = "small-note";
     totalRow.before(summary);
     const notice = totalRow.nextElementSibling;
     const subtotal = cart.reduce((sum,item)=>sum+Math.round(item.price*100)*item.qty,0);
-    let rates = new Map();
+    let resolved = null;
+    let pending = null;
+    let error = "";
+    const saved = (deliveryPreference.address || savedAddress).match(/,\s*([^,]+),\s*[^,]+,\s*CEP\s*(\d{5}-?\d{3})$/i);
+    cep.value = formatCep(cepDigits(deliveryPreference.postal?.cep || saved?.[2]));
+    number.value = deliveryPreference.number || saved?.[1]?.trim() || "";
 
     function update() {
       const pickup = fulfillment.value === "pickup";
-      field.hidden = !rates.size;
-      neighborhood.required = !pickup && rates.size > 0;
-      neighborhood.disabled = !neighborhood.required;
-      const rate = pickup ? 0 : rates.get(neighborhood.value);
+      const rates = deliveryRates();
+      const postal = !pickup && resolved?.cep === cepDigits(cep.value) ? resolved : null;
+      const rateName = postal && [...rates.keys()].find(name => deliveryKey(name) === deliveryKey(postal.neighborhood));
+      const rate = pickup ? 0 : rates.get(rateName);
+      const valid = postal && number.value.trim() && (!rates.size || rateName);
+      fields.style.display = pickup ? "none" : "";
+      cep.disabled = number.disabled = pickup;
+      cep.required = number.required = !pickup;
+      find.disabled = pending?.cep === cepDigits(cep.value);
+      address.value = valid ? formatDeliveryAddress({...postal,neighborhood:rateName || postal.neighborhood},number.value.trim()) : "";
+      neighborhood.value = rateName || "";
+      if (postal) {
+        const description = [postal.street,number.value.trim(),postal.neighborhood,postal.city].filter(Boolean).join(", ");
+        status.textContent = description + (rates.size && !rateName ? " · Bairro sem entrega cadastrada." :
+          rateName ? " · Entrega: " + feeLabel(rate) : "");
+      } else status.textContent = error || (find.disabled ? "Buscando CEP…" : "");
       form.dataset.deliveryFee = rate == null ? "" : String(rate);
-      status.textContent = rate == null ? "Escolha seu bairro para calcular a entrega." :
-        "Taxa de entrega · " + (rate === 0 ? "Grátis" : money(rate/100));
       summary.textContent = rate == null ? "" : "Produtos " + money(subtotal/100) + " + entrega " + money(rate/100);
       summary.hidden = rate == null || pickup;
       totalRow.querySelector("span").textContent = rate == null ? "Total dos produtos" : "Total do pedido";
       totalRow.querySelector("strong").textContent = money((subtotal+(rate || 0))/100);
       if (notice?.matches(".small-note")) {
         notice.hidden = pickup || rate != null;
-        notice.textContent = rates.size ? "Confira o bairro da entrega." : "A loja confirmará a taxa de entrega.";
+        notice.textContent = "A loja confirmará a taxa de entrega.";
       }
     }
 
-    function fillRates() {
-      const chosen = neighborhood.value;
-      rates = deliveryRates();
-      neighborhood.replaceChildren(new Option("Selecione seu bairro",""),...Array.from(rates,([name])=>new Option(name,name)));
-      const segments = address.value.split(/[,;–—]/).map(deliveryKey);
-      const inferred = [...rates.keys()].find(name=>segments.includes(deliveryKey(name)));
-      neighborhood.value = rates.has(chosen) ? chosen :
-        inferred || (rates.has(deliveryPreference.neighborhood) ? deliveryPreference.neighborhood : "");
+    function search() {
+      const digits = cepDigits(cep.value);
+      if (fulfillment.value === "pickup" || digits.length !== 8 || resolved?.cep === digits) return Promise.resolve();
+      if (pending?.cep === digits) return pending.promise;
+      error = "";
+      const request = {cep:digits};
+      pending = request;
+      request.promise = resolveDeliveryPostal(digits).then(postal => {
+        if (pending === request && cepDigits(cep.value) === digits) resolved = postal;
+      }).catch(failure => {
+        if (pending === request && cepDigits(cep.value) === digits) {
+          error = failure instanceof TypeError || failure.name === "TimeoutError" ?
+            "Não foi possível consultar o CEP agora. Tente novamente." : failure.message;
+        }
+      }).finally(() => {
+        if (pending === request) pending = null;
+        if (form.isConnected) update();
+      });
       update();
+      return request.promise;
     }
 
-    fulfillment.addEventListener("change",update);
-    neighborhood.addEventListener("change",update);
-    address.addEventListener("blur",() => { if (!neighborhood.value) fillRates(); });
-    form.addEventListener("deliveryrateschange",() => {
-      fillRates();
-      if (neighborhood.required && !neighborhood.value) deliveryStep();
-    });
-    fillRates();
+    cep.oninput = () => {
+      cep.value = formatCep(cepDigits(cep.value));
+      error = "";
+      update();
+      void search();
+    };
+    find.onclick = () => { if (cep.reportValidity()) void search(); };
+    number.oninput = update;
+    fulfillment.addEventListener("change",() => { update(); void search(); });
+    form.addEventListener("deliveryrateschange",() => { update(); deliveryStep(); });
+    update();
+    return {
+      search,
+      async confirm() {
+        if (fulfillment.value === "pickup") return true;
+        await search();
+        if (!address.value) { cep.focus(); return false; }
+        deliveryPreference = {fulfillment:"delivery",postal:resolved,number:number.value.trim(),
+          address:address.value,neighborhood:neighborhood.value || resolved.neighborhood};
+        try { localStorage.setItem("sm-delivery-preference",JSON.stringify(deliveryPreference)); } catch {}
+        renderDeliveryQuote();
+        return true;
+      }
+    };
   }
 
   function checkoutSteps(form) {
@@ -656,10 +714,7 @@
       progress.textContent = "Etapa " + (step+1) + " de 3 · " + headings[step];
       panels.forEach((panel,index) => { panel.hidden = index !== step; });
       next.hidden = step === 2;
-      if (step === 1) {
-        initMap();
-        requestAnimationFrame(() => map?.invalidateSize());
-      }
+      if (step === 1) void delivery.search();
       document.querySelector(".modal")?.scrollTo(0,0);
     }
     function validate(step) {
@@ -668,7 +723,15 @@
       }
       return true;
     }
-    next.onclick = () => { if (validate(current)) show(current+1); };
+    next.onclick = async () => {
+      const step = current;
+      if (!validate(step)) return;
+      next.disabled = true;
+      try {
+        if (step === 1 && !await delivery.confirm()) return;
+        if (step === current && form.isConnected) show(step+1);
+      } finally { next.disabled = false; }
+    };
     back.onclick = () => {
       if (current) show(current-1);
       else { closeModal(); openCart(); }
@@ -679,7 +742,7 @@
       event.stopImmediatePropagation();
       if (current < 2) next.click();
     },true);
-    checkoutDelivery(form,()=>show(1));
+    const delivery = checkoutDelivery(form,()=>show(1));
     show(0);
   }
 
@@ -718,15 +781,6 @@
       document.querySelector("#custPhone").readOnly = true;
       document.querySelector("#custAddress").value = profile.address || "";
       document.querySelector("#reference").value = profile.reference || "";
-    }
-    if (deliveryPreference.fulfillment === "delivery" && (deliveryPreference.address || deliveryPreference.point)) {
-      const addressField = document.getElementById("custAddress");
-      if (deliveryPreference.address) {
-        if (addressField.value && addressField.value !== deliveryPreference.address) document.getElementById("reference").value = "";
-        addressField.value = deliveryPreference.address;
-      }
-      if (deliveryPreference.address || !addressField.value) pickedPoint = deliveryPreference.point || null;
-      addressField.addEventListener("input",()=>{ pickedPoint = null; });
     }
     if (notice) {
       notice.textContent = profile ? "Este pedido ficará no histórico da sua conta." :
