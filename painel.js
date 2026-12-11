@@ -19,6 +19,7 @@ let view = "orders";
 let products = [];
 let orders = [];
 let printerChoices = [];
+let printerSelection = null, printerChanging = false, printerRevision = 0;
 let editing = null;
 let pendingPhoto;
 let ordersLoading = false;
@@ -85,9 +86,7 @@ async function refresh() {
       products = await request("catalog");
       renderProducts();
     } else if (current === "printing") {
-      const [printers, state] = await Promise.all([request("printers"), request("print-settings")]);
-      renderPrinters(printers);
-      renderPrintState(state, true);
+      if (!printerChanging) await refreshPrinting(true);
     } else if (current === "whatsapp") {
       renderWhatsApp(await request("whatsapp"));
     } else if (current === "settings") {
@@ -515,7 +514,17 @@ function renderOrders() {
     ? "Nenhum pedido recebido hoje." : "Nenhum pedido encontrado.") + '</p>';
 }
 
+async function refreshPrinting(updateOptions = false) {
+  const revision = ++printerRevision;
+  const [printers, state] = await Promise.all([request("printers"), request("print-settings")]);
+  if (view !== "printing" || revision !== printerRevision) return;
+  renderPrinters(printers);
+  renderPrintState(state, updateOptions);
+}
+
 function renderPrinters({ devices, selection }) {
+  printerSelection = selection;
+  id("printer-remove").hidden = !selection;
   const select = id("printer");
   printerChoices = devices.flatMap(device => device.names.map(name => ({ id: device.id, label: device.label, name })));
   select.replaceChildren(new Option("Escolher impressora", ""));
@@ -526,7 +535,7 @@ function renderPrinters({ devices, selection }) {
   id("printer-form").hidden = printerChoices.length === 0;
   id("printer-status").textContent = selectedIndex >= 0 ? "Impressora selecionada: " + selection.printer_name :
     printerChoices.length ? "Escolha a impressora que vai receber os novos pedidos." :
-    "Nenhuma impressora online. Inicie o agente no computador da loja e clique em Atualizar.";
+    "Nenhuma impressora online. Inicie o agente no computador da loja e clique em Buscar impressoras.";
 }
 
 function renderPrintState(state, updateOptions = false) {
@@ -651,18 +660,41 @@ id("order-list").onclick = async event => {
   } catch (error) { notify(error.message, true); }
   finally { button.disabled = false; }
 };
-id("printer-form").onsubmit = async event => {
+async function changePrinter(method, body, message) {
+  if (printerChanging) return;
+  printerChanging = true;
+  ++printerRevision;
+  const controls = ["printer-save","printer-remove","printer-find","printer","paper"].map(id);
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    await request("printers", { method, body });
+    await refreshPrinting();
+    if (view === "printing") notify(message);
+  } catch (error) { if (view === "printing") notify(error.message, true); }
+  finally {
+    printerChanging = false;
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+
+id("printer-find").onclick = async () => {
+  const button = id("printer-find");
+  button.disabled = true;
+  try { await refreshPrinting(); }
+  catch (error) { if (view === "printing") notify(error.message, true); }
+  finally { button.disabled = false; }
+};
+id("printer-remove").onclick = () => {
+  const selected = printerSelection;
+  if (!selected || !window.confirm("Remover a impressora atual? Os pedidos ficam na fila até você selecionar outra.")) return;
+  return changePrinter("DELETE",{deviceId:selected.device_id,printerName:selected.printer_name,layout:selected.layout},
+    "Impressora removida. Selecione a nova impressora quando estiver disponível.");
+};
+id("printer-form").onsubmit = event => {
   event.preventDefault();
   const choice = printerChoices[Number(id("printer").value)];
   if (!choice || !id("printer").value) return;
-  const button = event.submitter;
-  button.disabled = true;
-  try {
-    await request("printers", { method: "PUT", body: { deviceId: choice.id, printerName: choice.name, layout: id("paper").value } });
-    renderPrintState(await request("print-settings"));
-    notify("Impressora salva.");
-  } catch (error) { notify(error.message, true); }
-  finally { button.disabled = false; }
+  return changePrinter("PUT",{deviceId:choice.id,printerName:choice.name,layout:id("paper").value},"Impressora salva.");
 };
 id("print-options").onsubmit = async event => {
   event.preventDefault();
@@ -702,7 +734,10 @@ id("logout").onclick = async () => {
 };
 setInterval(() => {
   if (view === "printing" && !document.hidden && !id("dashboard").hidden) {
-    request("print-settings").then(state => { if (view === "printing") renderPrintState(state); }).catch(() => {});
+    const revision = printerRevision;
+    if (!printerChanging) request("print-settings").then(state => {
+      if (view === "printing" && revision === printerRevision) renderPrintState(state);
+    }).catch(() => {});
   }
   if (view === "orders" && !document.hidden && !id("dashboard").hidden) {
     refreshAvailability().catch(() => {});

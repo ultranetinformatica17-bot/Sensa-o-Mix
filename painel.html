@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="./painel.css?v=pedidos4">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=icone2"></script>
-  <script src="./painel.js?v=banner16" defer></script>
+  <script src="./painel.js?v=impressora26" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -86,8 +86,13 @@
           <form id="printer-form" hidden>
             <label>Impressora<select id="printer" required><option value="">Escolher impressora</option></select></label>
             <label>Papel<select id="paper"><option value="thermal80">Bobina térmica 80 mm</option><option value="driver">Padrão da impressora (ex.: A4)</option></select></label>
-            <button class="primary" type="submit">Salvar impressora</button>
+            <button class="primary" type="submit" id="printer-save">Salvar impressora</button>
           </form>
+          <div class="printer-download">
+            <button class="secondary" type="button" id="printer-find">Buscar impressoras</button>
+            <button class="secondary" type="button" id="printer-remove" hidden>Remover impressora atual</button>
+          </div>
+          <small>Conecte a nova impressora no Windows, aguarde alguns segundos e clique em Buscar impressoras.</small>
           <p class="printer-download"><a class="text-link" href="./Instalar_Impressora_Sensacao_Mix.bat" download>Baixar o agente para Windows (.bat)</a></p>
           <small>Execute no computador da loja. Depois da instalação, procure o ícone perto do relógio do Windows.</small>
         </div>

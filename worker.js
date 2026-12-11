@@ -367,8 +367,8 @@ async function fetchHandler(request, env, ctx) {
         if (request.method === "GET") {
           const devices = await env.DB.prepare("SELECT id,label,names_json FROM printer_devices WHERE seen_at > ? ORDER BY label")
             .bind(Date.now() - 90000).all();
-          const selection = await env.DB.prepare("SELECT device_id,printer_name,layout FROM printer_selection WHERE slot=1").first();
-          return json({ devices: devices.results.map(({ names_json, ...device }) => ({ ...device, names: JSON.parse(names_json) })), selection });
+          const selection = await env.DB.prepare("SELECT device_id,printer_name,layout FROM printer_selection WHERE slot=1 AND device_id!=''").first();
+          return json({ devices: devices.results.map(({ names_json, ...device }) => ({ ...device, names: JSON.parse(names_json) })), selection: selection || null });
         }
         if (request.method === "PUT") {
           const { deviceId, printerName, layout } = await readJson(request, 5000);
@@ -377,8 +377,30 @@ async function fetchHandler(request, env, ctx) {
           if (!device || !JSON.parse(device.names_json).includes(printerName) || !["thermal80", "driver"].includes(layout)) {
             return json({ error: "Selecione uma impressora disponível e o formato do papel." }, 400);
           }
-          await env.DB.prepare("INSERT OR REPLACE INTO printer_selection(slot,device_id,printer_name,layout) VALUES(1,?,?,?)")
-            .bind(deviceId, printerName, layout).run();
+          await env.DB.batch([
+            env.DB.prepare(`UPDATE print_jobs SET state='cancelled',finished_at=?,error='A impressora foi trocada. Envie um novo teste.'
+              WHERE kind='test' AND state='waiting' AND NOT EXISTS(
+                SELECT 1 FROM printer_selection WHERE slot=1 AND device_id=? AND printer_name=? AND layout=?)`)
+              .bind(Date.now(), deviceId, printerName, layout),
+            env.DB.prepare("INSERT OR REPLACE INTO printer_selection(slot,device_id,printer_name,layout) VALUES(1,?,?,?)")
+              .bind(deviceId, printerName, layout)
+          ]);
+          return json({ ok: true });
+        }
+        if (request.method === "DELETE") {
+          const { deviceId, printerName, layout } = await readJson(request, 5000);
+          if (typeof deviceId !== "string" || !deviceId || typeof printerName !== "string" || !printerName || !["thermal80","driver"].includes(layout)) {
+            return json({ error: "Impressora selecionada inválida." }, 400);
+          }
+          // Keep the slot reserved so discovery cannot undo an explicit removal.
+          const [cleared] = await env.DB.batch([
+            env.DB.prepare("UPDATE printer_selection SET device_id='',printer_name='',layout='driver' WHERE slot=1 AND device_id=? AND printer_name=? AND layout=?")
+              .bind(deviceId, printerName, layout),
+            env.DB.prepare(`UPDATE print_jobs SET state='cancelled',finished_at=?,error='A impressora foi removida. Envie um novo teste.'
+              WHERE kind='test' AND state='waiting' AND EXISTS(SELECT 1 FROM printer_selection WHERE slot=1 AND device_id='')`)
+              .bind(Date.now())
+          ]);
+          if (!cleared.meta.changes) return json({ error: "A impressora selecionada mudou. Atualize a lista e confira a seleção." }, 409);
           return json({ ok: true });
         }
       }

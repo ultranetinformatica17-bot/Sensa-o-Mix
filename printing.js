@@ -11,7 +11,7 @@ export function printSchema(db) {
 const options = async db => await db.prepare("SELECT enabled,copies FROM print_options WHERE slot=1").first() || { enabled: 1, copies: 1 };
 const selection = async db => db.prepare(`SELECT p.device_id,p.printer_name,p.layout,d.label,d.names_json,d.seen_at,a.seen_at AS agent_seen_at
   FROM printer_selection p LEFT JOIN printer_devices d ON d.id=p.device_id
-  LEFT JOIN print_agents a ON a.device_id=p.device_id WHERE p.slot=1`).first();
+  LEFT JOIN print_agents a ON a.device_id=p.device_id WHERE p.slot=1 AND p.device_id!=''`).first();
 const online = printer => printer && Date.now() - printer.seen_at < 90000 &&
   JSON.parse(printer.names_json || "[]").includes(printer.printer_name);
 const supportsQueue = printer => online(printer) && Date.now() - printer.agent_seen_at < 90000;
@@ -61,10 +61,12 @@ export async function adminPrint(request, db, path, json, readJson) {
     const now = Date.now();
     if (kind === "test") {
       const result = await db.prepare(`INSERT INTO print_jobs(id,kind,created_at,state,target)
-        SELECT ?,'test',?,'waiting',? WHERE NOT EXISTS(
+        SELECT ?,'test',?,'waiting',? WHERE EXISTS(
+          SELECT 1 FROM printer_selection WHERE slot=1 AND device_id=? AND printer_name=? AND layout=?)
+        AND NOT EXISTS(
           SELECT 1 FROM print_jobs WHERE kind='test' AND target=? AND state IN ('waiting','printing'))`)
-        .bind(id, now, printer.device_id, printer.device_id).run();
-      if (!result.meta.changes) return json({error:"Já há uma comanda de teste na fila."}, 409);
+        .bind(id, now, printer.device_id, printer.device_id, printer.printer_name, printer.layout, printer.device_id).run();
+      if (!result.meta.changes) return json({error:"Já há uma comanda de teste na fila ou a impressora mudou. Atualize o painel."}, 409);
     } else if (kind === "reprint" && typeof orderId === "string") {
       const result = await db.prepare(`INSERT INTO print_jobs(id,order_id,kind,created_at,state,target)
         SELECT ?,id,'reprint',?,'waiting',? FROM orders WHERE id=? AND status!='Cancelado'
@@ -95,7 +97,7 @@ export async function agentPrint(request, db, path, json, readJson) {
     const claim = crypto.randomUUID();
     const job = await db.prepare(`UPDATE print_jobs SET state='printing',device_id=?,claim=?,claimed_at=?
       WHERE id=(SELECT j.id FROM print_jobs j LEFT JOIN orders o ON o.id=j.order_id
-        WHERE j.state='waiting' AND (j.target IS NULL OR j.target=?)
+        WHERE j.state='waiting' AND (j.kind!='test' OR j.target=?)
         AND (j.kind!='order' OR (?=1 AND o.printed_at IS NULL AND o.status!='Cancelado'))
         ORDER BY j.kind='order',j.created_at,j.rowid LIMIT 1)
       AND EXISTS(SELECT 1 FROM printer_selection WHERE slot=1 AND device_id=? AND printer_name=? AND layout=?)
