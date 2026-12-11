@@ -317,11 +317,12 @@ function renderWhatsApp({config,connected,activity,phoneId,displayPhone}) {
   const fields = id("whatsapp-options").elements;
   fields.enabled.disabled = !connected;
   fields.enabled.checked = connected && config.enabled;
-  for (const key of ["welcome","received","preparing","outgoing"]) fields[key].value = config[key];
+  for (const key of ["welcome","received","preparing","outgoing","delivered"]) fields[key].value = config[key];
+  fields.trackingButton.checked = config.trackingButton;
   id("whatsapp-connection").textContent = connected
     ? displayPhone ? "Número validado na Meta: " + displayPhone + "." : "Credenciais cadastradas. Valide e salve o token aqui se quiser atualizar a conexão."
     : "Conexão pendente. Cole o token e informe o ID do número no formulário abaixo.";
-  const stages = {received:"Recebido",preparing:"Em preparo",outgoing:"Saiu para entrega"};
+  const stages = {received:"Recebido",preparing:"Em preparo",outgoing:"Saiu para entrega",delivered:"Concluído"};
   const states = {pending:"Aguardando",sending:"Enviando",accepted:"Aceito pela Meta",failed:"Falhou",review:"Conferir envio",skipped:"Ignorado"};
   id("whatsapp-activity").innerHTML = activity.length ? activity.map(entry => `<article class="print-job">
     <div class="print-job-heading"><strong>${escape(stages[entry.stage])} • #${escape(entry.order_id)}</strong>
@@ -354,7 +355,8 @@ id("whatsapp-options").onsubmit = async event => {
   button.disabled = true;
   try {
     await request("whatsapp",{method:"PUT",body:{enabled:fields.enabled.checked,welcome:fields.welcome.value,
-      received:fields.received.value,preparing:fields.preparing.value,outgoing:fields.outgoing.value}});
+      received:fields.received.value,preparing:fields.preparing.value,outgoing:fields.outgoing.value,
+      delivered:fields.delivered.value,trackingButton:fields.trackingButton.checked}});
     renderWhatsApp(await request("whatsapp"));
     notify("Configurações do WhatsApp salvas.");
   } catch (error) { notify(error.message,true); }

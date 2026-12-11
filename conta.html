@@ -7,7 +7,8 @@
   <link rel="icon" href="./favicon.png?v=1" sizes="64x64" type="image/png" data-store-favicon>
   <title>Minha conta | Sensação Mix</title>
   <link rel="stylesheet" href="./painel.css">
-  <script defer src="./conta.js?v=sacola23"></script>
+  <meta name="referrer" content="no-referrer">
+  <script defer src="./conta.js?v=acompanhar30"></script>
   <style>
     body{background:#fbf7fa}
     .account-header{background:#321130;color:#fff;padding:12px max(16px,calc((100% - 960px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -40,10 +41,10 @@
     <p id="loading" role="status">Carregando sua conta…</p>
     <section id="account" hidden>
       <div class="account-heading">
-        <div><h1>Meus pedidos</h1><p id="greeting" class="account-info"></p></div>
+        <div><h1 id="account-title">Meus pedidos</h1><p id="greeting" class="account-info"></p></div>
         <div class="account-actions"><button type="button" class="secondary" id="refresh-account">Atualizar</button><button type="button" class="secondary" id="logout-customer" hidden>Sair da conta</button></div>
       </div>
-      <nav class="account-tabs" aria-label="Lista de pedidos">
+      <nav class="account-tabs" id="account-tabs" aria-label="Lista de pedidos">
         <button type="button" data-order-view="andamento" aria-pressed="true">Em andamento</button>
         <button type="button" data-order-view="historico" aria-pressed="false">Histórico</button>
       </nav>

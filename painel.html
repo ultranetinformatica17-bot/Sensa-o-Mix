@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="./painel.css?v=meta29">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=icone2"></script>
-  <script src="./painel.js?v=whatsapp28" defer></script>
+  <script src="./painel.js?v=whatsapp30" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -132,16 +132,21 @@
             <label class="check"><input name="enabled" type="checkbox"> Enviar avisos automáticos pelo WhatsApp</label>
             <label>Frase de boas-vindas no cardápio<input name="welcome" maxlength="120" required></label>
             <label>Modelo da Meta para pedido recebido<input name="received" pattern="[a-z0-9_]+" maxlength="100" required></label>
+            <label class="check"><input name="trackingButton" type="checkbox"> O modelo de pedido recebido tem o botão Acompanhar pedido</label>
             <label>Modelo da Meta para pedido em preparo<input name="preparing" pattern="[a-z0-9_]+" maxlength="100" required></label>
             <label>Modelo da Meta para pedido saiu para entrega<input name="outgoing" pattern="[a-z0-9_]+" maxlength="100" required></label>
+            <label>Modelo da Meta para pedido concluído<input name="delivered" pattern="[a-z0-9_]+" maxlength="100" required></label>
+            <small>O agradecimento é enviado quando você marca o pedido como Entregue ou Retirado.</small>
             <button class="primary" type="submit">Salvar WhatsApp</button>
           </form>
           <details>
             <summary>Textos para cadastrar na Meta</summary>
             <p>Cadastre os modelos na categoria de utilidade, em português do Brasil, usando as variáveis na ordem abaixo.</p>
-            <p><b>Recebido.</b> Olá, {{1}}! Obrigado por pedir na <span data-store-name>Sensação Mix</span>. Seu pedido {{2}} foi recebido. Itens do pedido: {{3}}. Total: {{4}}.</p>
+            <p><b>Recebido.</b> Olá, {{1}}! Seja bem-vindo à <span data-store-name>Sensação Mix</span>. Recebemos seu pedido {{2}}. Itens: {{3}}. Total: {{4}}. Nosso cardápio: https://sensa-o-mix.ultranetinformatica17.workers.dev/</p>
+            <p>Para esse modelo, adicione um botão de URL dinâmica chamado <b>Acompanhar pedido</b> com o endereço <code>https://sensa-o-mix.ultranetinformatica17.workers.dev/conta?pedido={{1}}</code>. Depois, marque a opção do botão acima.</p>
             <p><b>Em preparo.</b> Olá, {{1}}! A <span data-store-name>Sensação Mix</span> já está preparando seu pedido {{2}}.</p>
             <p><b>Saiu para entrega.</b> Olá, {{1}}! Seu pedido {{2}} da <span data-store-name>Sensação Mix</span> saiu para entrega.</p>
+            <p><b>Concluído.</b> Olá, {{1}}! Seu pedido {{2}} foi concluído. Obrigado por comprar na <span data-store-name>Sensação Mix</span>!</p>
           </details>
         </div>
         <div class="surface printer-card">

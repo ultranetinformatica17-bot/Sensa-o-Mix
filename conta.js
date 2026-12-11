@@ -6,6 +6,7 @@ const dateTime = new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"s
 const query = new URLSearchParams(location.search);
 const returning = query.get("voltar") === "pedido";
 const openingLogin = query.get("acao") === "entrar";
+const linkedOrder = query.get("pedido");
 let signedIn = false;
 let needsDevice = false;
 let mode = "andamento";
@@ -95,7 +96,8 @@ function renderOrders(entries,hasMore) {
     return card;
   });
   id("customer-orders").replaceChildren(...(cards.length ? cards : [
-    node("p",mode === "historico" ? "Nenhum pedido finalizado por aqui." : "Nenhum pedido em andamento por aqui.","empty")
+    node("p",linkedOrder !== null ? "Pedido não encontrado." :
+      mode === "historico" ? "Nenhum pedido finalizado por aqui." : "Nenhum pedido em andamento por aqui.","empty")
   ]));
   id("pager").hidden = page === 1 && !hasMore;
   id("page-number").textContent = "Página " + page;
@@ -103,16 +105,18 @@ function renderOrders(entries,hasMore) {
   id("newer-page").disabled = !hasMore;
 }
 
+async function readOrder(orderId) {
+  const response = await fetch("/api/orders/" + encodeURIComponent(orderId),{cache:"no-store"});
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Não foi possível consultar o pedido.");
+  return response.json();
+}
+
 async function readDeviceOrders() {
   let saved = [];
   try { saved = JSON.parse(localStorage.getItem("sm-order-ids") || "[]"); } catch {}
   const ids = Array.isArray(saved) ? [...new Set(saved.filter(value => typeof value === "string" && /^SM[A-Z0-9]{6,32}$/i.test(value)))].slice(0,30) : [];
-  const results = await Promise.allSettled(ids.map(async orderId => {
-    const response = await fetch("/api/orders/" + encodeURIComponent(orderId));
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Não foi possível consultar o pedido.");
-    return response.json();
-  }));
+  const results = await Promise.allSettled(ids.map(readOrder));
   if (results.length && results.every(result => result.status === "rejected")) {
     throw new Error("Não foi possível consultar seus pedidos agora.");
   }
@@ -124,11 +128,17 @@ async function readDeviceOrders() {
   };
 }
 
+async function readLinkedOrder() {
+  const order = /^SM[A-F0-9]{20}$/.test(linkedOrder) ? await readOrder(linkedOrder) : null;
+  return {orders:order ? [order] : [],hasMore:false};
+}
+
 async function loadOrders(silent = false) {
   const current = ++revision;
   if (!silent) id("account-message").textContent = "Carregando pedidos…";
   try {
-    const {orders,hasMore,incomplete} = await (signedIn ? api("orders?tipo=" + mode + "&pagina=" + page) : readDeviceOrders());
+    const {orders,hasMore,incomplete} = await (linkedOrder !== null ? readLinkedOrder() :
+      signedIn ? api("orders?tipo=" + mode + "&pagina=" + page) : readDeviceOrders());
     if (current !== revision) return;
     id("account-message").textContent = incomplete ? "Alguns pedidos não puderam ser atualizados." : "";
     if (!orders.length && page > 1) {
@@ -217,8 +227,16 @@ setInterval(() => {
   if (!document.hidden && !id("account").hidden && mode === "andamento") void loadOrders(true);
 },15000);
 configureForm();
-api("session").then(({customer}) => {
-  if (customer && returning) location.replace("./#finalizar");
-  else if (customer) showAccount(customer);
-  else showDeviceOrders();
-}).catch(error => showDeviceOrders(error.message));
+if (linkedOrder !== null) {
+  id("loading").hidden = true;
+  id("account").hidden = false;
+  id("account-tabs").hidden = true;
+  id("account-title").textContent = "Acompanhe seu pedido";
+  void loadOrders();
+} else {
+  api("session").then(({customer}) => {
+    if (customer && returning) location.replace("./#finalizar");
+    else if (customer) showAccount(customer);
+    else showDeviceOrders();
+  }).catch(error => showDeviceOrders(error.message));
+}

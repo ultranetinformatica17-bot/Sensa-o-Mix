@@ -1,9 +1,10 @@
 import { normalizePhone } from "./customer-accounts.js";
 
-export const messageStages = { "Recebido":"received", "Em preparo":"preparing", "Saiu para entrega":"outgoing" };
+export const messageStages = { "Recebido":"received", "Em preparo":"preparing", "Saiu para entrega":"outgoing", "Entregue":"delivered" };
 const defaults = {
   enabled:false, welcome:"Bem-vindo à Sensação Mix!",
-  received:"sensacao_pedido_recebido", preparing:"sensacao_pedido_preparo", outgoing:"sensacao_pedido_entrega"
+  received:"sensacao_pedido_confirmacao", preparing:"sensacao_pedido_preparo", outgoing:"sensacao_pedido_entrega",
+  delivered:"sensacao_pedido_finalizado", trackingButton:true
 };
 const validPhoneId = value => typeof value === "string" && /^\d{5,30}$/.test(value);
 const graph = "https://graph.facebook.com/v27.0/";
@@ -59,7 +60,7 @@ export function whatsappSchema(db) {
 
 async function settings(db) {
   const row = await db.prepare("SELECT config FROM whatsapp_settings WHERE slot=1").first();
-  return row ? {...defaults,...JSON.parse(row.config)} : {...defaults};
+  return row ? {...defaults,trackingButton:false,...JSON.parse(row.config)} : {...defaults};
 }
 
 export async function whatsappPublic(env, json, profile) {
@@ -119,14 +120,18 @@ export async function whatsappAdmin(request, env, json, readJson) {
     const input = await readJson(request,4000);
     const welcome = typeof input.welcome === "string" ? input.welcome.trim() : "";
     const keys = ["received","preparing","outgoing"];
+    const previous = await settings(db);
+    const delivered = input.delivered ?? previous.delivered;
+    const trackingButton = input.trackingButton ?? (input.received === previous.received && previous.trackingButton);
     if (!welcome || welcome.length > 120 || typeof input.enabled !== "boolean" ||
-        !keys.every(key => typeof input[key] === "string" && /^[a-z0-9_]{1,100}$/.test(input[key]))) {
-      return json({error:"Informe a saudação e os três nomes dos modelos, usando letras minúsculas, números e sublinhados."},400);
+        !keys.every(key => typeof input[key] === "string" && /^[a-z0-9_]{1,100}$/.test(input[key])) ||
+        typeof delivered !== "string" || !/^[a-z0-9_]{1,100}$/.test(delivered) || typeof trackingButton !== "boolean") {
+      return json({error:"Informe a saudação e os nomes dos modelos, usando letras minúsculas, números e sublinhados."},400);
     }
     if (input.enabled && !await credentials(env,await savedConnection(env))) {
       return json({error:"Conecte seu número da Meta neste painel antes de ativar os envios."},409);
     }
-    const config = {enabled:input.enabled,welcome,received:input.received,preparing:input.preparing,outgoing:input.outgoing};
+    const config = {enabled:input.enabled,welcome,received:input.received,preparing:input.preparing,outgoing:input.outgoing,delivered,trackingButton};
     await db.prepare("INSERT OR REPLACE INTO whatsapp_settings(slot,config) VALUES(1,?)").bind(JSON.stringify(config)).run();
     return json({ok:true});
   }
@@ -134,11 +139,13 @@ export async function whatsappAdmin(request, env, json, readJson) {
 
 export function enqueueWhatsApp(db, id, status, transition = false) {
   const now = Date.now();
+  const stage = messageStages[status];
   return db.prepare(`INSERT OR IGNORE INTO whatsapp_outbox(order_id,stage,state,created_at,next_at)
     SELECT o.id,?,'pending',?,? FROM orders o JOIN whatsapp_consent c ON c.order_id=o.id
     JOIN whatsapp_settings s ON s.slot=1 AND json_extract(s.config,'$.enabled')=1
-    WHERE o.id=? AND o.status${transition ? "<>" : "="}? AND (?!='outgoing' OR o.fulfillment='delivery')`)
-    .bind(messageStages[status],now,now,id,status,messageStages[status]);
+    WHERE o.id=? AND o.status${transition ? "<>" : "="}? AND (?!='outgoing' OR o.fulfillment='delivery')
+    AND (?!='delivered' OR json_extract(s.config,'$.delivered') IS NOT NULL)`)
+    .bind(stage,now,now,id,status,stage,stage);
 }
 
 const clean = value => String(value ?? "").replace(/\s+/g," ").trim();
@@ -160,13 +167,17 @@ async function send(connection, job, config) {
   const phone = normalizePhone(job.customer_phone);
   if (!/^[1-9]\d9\d{8}$/.test(phone)) return {state:"failed",detail:"Informe um celular brasileiro com DDD."};
   try {
+    const components = [{type:"body",parameters:parameters(job)}];
+    if (job.stage === "received" && config.trackingButton) {
+      components.push({type:"button",sub_type:"url",index:"0",parameters:[{type:"text",text:job.order_id}]});
+    }
     const response = await fetch(graph + connection.id + "/messages",{
       method:"POST",headers:{authorization:"Bearer " + connection.token,"content-type":"application/json"},
       signal:AbortSignal.timeout(8000),
       body:JSON.stringify({
         messaging_product:"whatsapp",to:"55" + phone,type:"template",
         template:{name:config[job.stage],language:{code:"pt_BR"},
-          components:[{type:"body",parameters:parameters(job)}]}
+          components}
       })
     });
     const payload = await response.json().catch(() => null);
