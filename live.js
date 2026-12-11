@@ -499,7 +499,7 @@
       closeModal();
       saveCart();
       renderCart();
-      openCart();
+      if (existing) openCart();
       window.toast(existing ? "Item atualizado." : "Adicionado à sacola.");
     };
   }
