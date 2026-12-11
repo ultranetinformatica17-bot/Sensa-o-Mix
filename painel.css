@@ -100,3 +100,11 @@ dialog::backdrop{background:#230b22a8}
 .order-tabs [aria-pressed=true]{color:#fff;background:var(--brand-primary,#461044);border-color:var(--brand-primary,#461044)}
 .order-pages{justify-content:center;margin-top:16px}
 .order-pages[hidden],#order-stats[hidden]{display:none}
+
+.delivery-neighborhoods{max-height:320px;overflow:auto;overscroll-behavior:contain;border:1px solid #eadfea;border-radius:12px;padding:0 10px;margin-bottom:10px}
+.delivery-neighborhoods > p{margin:10px 0}
+.delivery-neighborhood-row{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:8px;min-height:43px;align-items:center;padding:5px 0}
+.delivery-neighborhood-row + .delivery-neighborhood-row{border-top:1px solid #eadfea}
+.delivery-neighborhood-row label.check{margin:0;overflow-wrap:anywhere}
+.delivery-neighborhood-row input[data-fee]{width:100%;min-width:0}
+#printer-find-status:empty{display:none}

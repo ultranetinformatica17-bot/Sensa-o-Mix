@@ -30,7 +30,8 @@ function normalizeDeliveryRates(rates) {
     if (!key || neighborhood.length > 80 || /[=\r\n]/.test(neighborhood) || seen.has(key) ||
       !Number.isInteger(rate.cents) || rate.cents < 0 || rate.cents > 50000) return null;
     seen.add(key);
-    normalized.push({neighborhood,cents:rate.cents});
+    if (rate.active !== undefined && typeof rate.active !== "boolean") return null;
+    normalized.push({neighborhood,cents:rate.cents, ...(rate.active === false ? {active:false} : {})});
   }
   return normalized.sort((a,b)=>a.neighborhood.localeCompare(b.neighborhood,"pt-BR"));
 }

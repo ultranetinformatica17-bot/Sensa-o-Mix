@@ -151,7 +151,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=mapa25" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=bairros27" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -195,8 +195,8 @@ async function fetchHandler(request, env, ctx) {
       let deliveryRate;
       if (fulfillment === "delivery" && store.deliveryRates.length) {
         const chosen = neighborhoodKey(input.deliveryNeighborhood);
-        deliveryRate = store.deliveryRates.find(rate => neighborhoodKey(rate.neighborhood) === chosen);
-        if (!deliveryRate) return json({error:"Escolha um bairro atendido pela loja.",deliveryChanged:true},409);
+        deliveryRate = store.deliveryRates.find(rate => rate.active !== false && neighborhoodKey(rate.neighborhood) === chosen);
+        if (!deliveryRate) return json({error:"A loja não atende este bairro. Escolha outro endereço ou retire na loja.",deliveryChanged:true},409);
         if (input.deliveryFeeCents !== deliveryRate.cents) {
           return json({error:"A taxa de entrega mudou. Confira o novo valor antes de confirmar.",deliveryChanged:true},409);
         }
@@ -365,10 +365,11 @@ async function fetchHandler(request, env, ctx) {
       }
       if (url.pathname === "/api/admin/printers") {
         if (request.method === "GET") {
-          const devices = await env.DB.prepare("SELECT id,label,names_json FROM printer_devices WHERE seen_at > ? ORDER BY label")
-            .bind(Date.now() - 90000).all();
+          const checkedAt = Date.now();
+          const devices = await env.DB.prepare("SELECT id,label,names_json,seen_at FROM printer_devices WHERE seen_at > ? ORDER BY label")
+            .bind(checkedAt - 90000).all();
           const selection = await env.DB.prepare("SELECT device_id,printer_name,layout FROM printer_selection WHERE slot=1 AND device_id!=''").first();
-          return json({ devices: devices.results.map(({ names_json, ...device }) => ({ ...device, names: JSON.parse(names_json) })), selection: selection || null });
+          return json({ devices: devices.results.map(({ names_json, ...device }) => ({ ...device, names: JSON.parse(names_json) })), selection: selection || null, checkedAt });
         }
         if (request.method === "PUT") {
           const { deviceId, printerName, layout } = await readJson(request, 5000);

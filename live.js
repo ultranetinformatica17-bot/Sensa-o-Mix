@@ -20,7 +20,8 @@
   try { deliveryPreference = JSON.parse(localStorage.getItem("sm-delivery-preference") || "{}") || {}; } catch {}
   let store = {};
   let storeStateRequest;
-  const deliveryRates = () => new Map((store.deliveryRates || []).map(rate=>[rate.neighborhood,rate.cents]));
+  const deliveryRates = () => new Map((store.deliveryRates || []).filter(rate=>rate.active !== false).map(rate=>[rate.neighborhood,rate.cents]));
+  const restrictedDelivery = () => Boolean(store.deliveryRates?.length);
   const feeLabel = cents => cents === 0 ? "Grátis" : money(cents/100);
   const deliveryKey = value => String(value || "").trim().normalize("NFD")
     .replace(/\p{Diacritic}/gu,"").toLowerCase().replace(/\s+/g," ");
@@ -126,7 +127,8 @@
       hint.textContent = deliveryPreference.neighborhood + " • " + feeLabel(rates.get(deliveryPreference.neighborhood));
     } else {
       const fees = [...rates.values()];
-      hint.textContent = fees.length ? "A partir de " + money(Math.min(...fees)/100) : "Consultar por CEP";
+      hint.textContent = fees.length ? "A partir de " + money(Math.min(...fees)/100) :
+        restrictedDelivery() ? "Somente retirada" : "Consultar por CEP";
     }
     deliveryQuoteButton.hidden = false;
   }
@@ -193,11 +195,11 @@
         number.disabled = pickup;
         number.required = !pickup;
         findCep.disabled = busy;
-        confirm.disabled = !pickup && (!resolved || !number.value.trim() || (rates.size > 0 && fee == null));
+        confirm.disabled = !pickup && (!resolved || !number.value.trim() || (restrictedDelivery() && fee == null));
         result.hidden = !pickup && !resolved;
         result.textContent = pickup ? "Retirada grátis" + (store.address ? " · " + [store.address,store.area].filter(Boolean).join(" · ") : "") :
-          !rates.size ? "Taxa a confirmar com a loja." :
-          fee == null ? "O bairro " + resolved?.neighborhood + " ainda não tem taxa de entrega cadastrada." : "Taxa de entrega · " + feeLabel(fee);
+          !restrictedDelivery() ? "Taxa a confirmar com a loja." :
+          fee == null ? "A loja não atende este bairro. Escolha outro endereço ou retire na loja." : "Taxa de entrega · " + feeLabel(fee);
         if (!pickup && !preview.hidden) requestAnimationFrame(() => map?.invalidateSize());
       }
 
@@ -622,7 +624,7 @@
       const postal = !pickup && resolved?.cep === cepDigits(cep.value) ? resolved : null;
       const rateName = postal && [...rates.keys()].find(name => deliveryKey(name) === deliveryKey(postal.neighborhood));
       const rate = pickup ? 0 : rates.get(rateName);
-      const valid = postal && number.value.trim() && (!rates.size || rateName);
+      const valid = postal && number.value.trim() && (!restrictedDelivery() || rateName);
       fields.style.display = pickup ? "none" : "";
       cep.disabled = number.disabled = pickup;
       cep.required = number.required = !pickup;
@@ -631,7 +633,7 @@
       neighborhood.value = rateName || "";
       if (postal) {
         const description = [postal.street,number.value.trim(),postal.neighborhood,postal.city].filter(Boolean).join(", ");
-        status.textContent = description + (rates.size && !rateName ? " · Bairro sem entrega cadastrada." :
+        status.textContent = description + (restrictedDelivery() && !rateName ? " · A loja não atende este bairro. Escolha outro endereço ou retire na loja." :
           rateName ? " · Entrega: " + feeLabel(rate) : "");
       } else status.textContent = error || (find.disabled ? "Buscando CEP…" : "");
       if (postal !== displayedPostal) {

@@ -119,65 +119,84 @@ const montesClarosNeighborhoods = [
   "São Bento","São Geraldo","São João","São José","São Judas","São Lucas","Sumaré","Tancredo Neves","Todos os Santos","Universitário",
   "Vera Cruz","Vila Aliança","Vila Atlântida","Vila Guilhermina","Vila Oliveira","Vila Real","Vila Regina","Vila Tupã","Village do Lago","Village do Lago II"
 ];
-const neighborhoodPicker = id("delivery-neighborhood");
-const rateInput = id("delivery-rate");
+const neighborhoodList = id("delivery-neighborhoods");
+const neighborhoodSearch = id("delivery-search");
+const neighborhoodStatus = id("delivery-rate-status");
 const customNeighborhood = id("new-neighborhood");
-const rateField = storeForm.elements.deliveryRates;
-const otherNeighborhood = "__other__";
-const deliveryRateLine = rate => rate.neighborhood + " = " + (rate.cents / 100).toFixed(2).replace(".",",");
+let deliveryDraft = new Map();
+let neighborhoodCatalog;
+const fullNeighborhoods = fetch("./bairros-montes-claros.json").then(response => {
+  if (!response.ok) return [];
+  return response.json().then(data => data.neighborhoods.map(([name]) => name));
+}).catch(() => []);
 
-function parseDeliveryRates(value) {
-  return value.split(/\r?\n/).flatMap((line,index) => {
-    if (!line.trim()) return [];
-    const match = /^([^=]+)=\s*(\d+(?:[,.]\d{1,2})?)\s*$/.exec(line);
-    if (!match || !match[1].trim() || Number(match[2].replace(",",".")) > 500) {
-      throw new Error("Confira a linha " + (index+1) + " das taxas. Use Bairro = 5,00.");
-    }
-    return [{neighborhood:match[1].trim(),cents:Math.round(Number(match[2].replace(",","."))*100)}];
-  });
+function updateNeighborhoodCount(message = "") {
+  const count = [...deliveryDraft.values()].filter(row => row.active).length;
+  neighborhoodStatus.textContent = message || (count === 1 ? "1 bairro marcado para entrega." : count + " bairros marcados para entrega.");
 }
-function refreshNeighborhoods(rates, selected = "") {
-  const known = new Map(rates.map(rate=>[normalized(rate.neighborhood),rate.neighborhood]));
+
+function renderNeighborhoods() {
+  const known = new Map([...deliveryDraft].map(([key,row])=>[key,row.neighborhood]));
   if (normalized(storeForm.elements.city.value).startsWith("montes claros")) {
-    for (const name of montesClarosNeighborhoods) if (!known.has(normalized(name))) known.set(normalized(name),name);
+    for (const name of neighborhoodCatalog || montesClarosNeighborhoods) {
+      if (!known.has(normalized(name))) known.set(normalized(name),name);
+    }
   }
-  const names = [...known.values()].sort((a,b)=>a.localeCompare(b,"pt-BR"));
-  neighborhoodPicker.replaceChildren(new Option("Selecione um bairro",""),
-    ...names.map(name=>new Option(name,name)),new Option("Outro bairro…",otherNeighborhood));
-  neighborhoodPicker.value = selected;
-  showSelectedNeighborhood(rates);
+  const query = normalized(neighborhoodSearch.value);
+  const rows = [...known].filter(([key])=>key.includes(query)).sort((a,b)=>a[1].localeCompare(b[1],"pt-BR"));
+  neighborhoodList.innerHTML = rows.map(([key,name]) => {
+    const row = deliveryDraft.get(key);
+    return '<div class="delivery-neighborhood-row" data-neighborhood="' + escape(name) + '">' +
+      '<label class="check"><input type="checkbox"' + (row?.active ? ' checked' : '') + '> ' + escape(name) + '</label>' +
+      '<input data-fee type="text" inputmode="decimal" maxlength="8" placeholder="R$" aria-label="Taxa de ' + escape(name) +
+      '" value="' + escape(row?.fee || "") + '"' + (row?.active ? '' : ' disabled hidden') + '></div>';
+  }).join("") || '<p class="muted">Nenhum bairro encontrado.</p>';
+  updateNeighborhoodCount();
 }
-function showSelectedNeighborhood(rates) {
-  const isOther = neighborhoodPicker.value === otherNeighborhood;
-  id("new-neighborhood-label").hidden = !isOther;
-  const current = rates.find(rate=>normalized(rate.neighborhood) === normalized(neighborhoodPicker.value));
-  rateInput.value = current ? (current.cents/100).toFixed(2).replace(".",",") : "";
-  id("remove-delivery-rate").disabled = !current;
-}
-function updateNeighborhoodRate(remove = false) {
-  const message = id("delivery-rate-status");
-  try {
-    const rates = parseDeliveryRates(rateField.value);
-    const name = (neighborhoodPicker.value === otherNeighborhood ? customNeighborhood.value : neighborhoodPicker.value).trim();
-    if (!name || /[=\r\n]/.test(name)) throw new Error("Escolha ou informe o bairro.");
-    const updated = rates.filter(rate=>normalized(rate.neighborhood)!==normalized(name));
-    if (!remove) updated.push(...parseDeliveryRates(name + " = " + rateInput.value));
-    rateField.value = updated.map(deliveryRateLine).join("\n");
-    customNeighborhood.value = "";
-    refreshNeighborhoods(updated,remove ? "" : name);
-    message.textContent = remove ? "Taxa removida. Salve as configurações para publicar." : "Taxa atualizada. Salve as configurações para publicar.";
-  } catch(error) { message.textContent = error.message; }
-}
-neighborhoodPicker.onchange = () => {
-  try { showSelectedNeighborhood(parseDeliveryRates(rateField.value)); }
-  catch (error) { id("delivery-rate-status").textContent = error.message; }
+
+neighborhoodList.oninput = event => {
+  const element = event.target;
+  const row = element.closest("[data-neighborhood]");
+  if (!row) return;
+  const neighborhood = row.dataset.neighborhood;
+  const fee = row.querySelector("[data-fee]");
+  const active = row.querySelector('input[type="checkbox"]').checked;
+  fee.hidden = fee.disabled = !active;
+  deliveryDraft.set(normalized(neighborhood),{neighborhood,active,fee:fee.value.trim()});
+  if (element.type === "checkbox") updateNeighborhoodCount();
 };
-id("add-delivery-rate").onclick = () => updateNeighborhoodRate();
-id("remove-delivery-rate").onclick = () => updateNeighborhoodRate(true);
-rateField.onchange = storeForm.elements.city.onchange = () => {
-  try { refreshNeighborhoods(parseDeliveryRates(rateField.value)); }
-  catch (error) { id("delivery-rate-status").textContent = error.message; }
+neighborhoodSearch.oninput = storeForm.elements.city.onchange = renderNeighborhoods;
+id("add-delivery-neighborhood").onclick = () => {
+  const neighborhood = customNeighborhood.value.trim().replace(/\s+/g," ");
+  if (!neighborhood || /[=\r\n]/.test(neighborhood)) {
+    updateNeighborhoodCount("Informe o nome do bairro.");
+    customNeighborhood.focus();
+    return;
+  }
+  const key = normalized(neighborhood);
+  const current = deliveryDraft.get(key);
+  deliveryDraft.set(key,{neighborhood:current?.neighborhood || neighborhood,active:true,fee:current?.fee || ""});
+  customNeighborhood.value = "";
+  neighborhoodSearch.value = neighborhood;
+  renderNeighborhoods();
+  neighborhoodList.querySelector("[data-fee]:not(:disabled)")?.focus();
 };
+function getDeliveryRates() {
+  const rates = [];
+  for (const {neighborhood,active,fee} of deliveryDraft.values()) {
+    if (!active && !fee) continue;
+    const amount = Number(fee.replace(",","."));
+    if (!/^\d+(?:[,.]\d{1,2})?$/.test(fee) || amount > 500) {
+      if (!active) continue;
+      neighborhoodSearch.value = neighborhood;
+      renderNeighborhoods();
+      neighborhoodList.querySelector("[data-fee]:not(:disabled)")?.focus();
+      throw new Error("Informe uma taxa válida para " + neighborhood + ". Use 0,00 para entrega grátis.");
+    }
+    rates.push({neighborhood,cents:Math.round(amount*100),active});
+  }
+  return rates;
+}
 let pendingLogo, customLogo;
 let readingLogo = false;
 function renderStoreSettings(profile) {
@@ -187,9 +206,15 @@ function renderStoreSettings(profile) {
   bannerMode.value = profile.heroMode || "phrase";
   updateBannerFields();
   storeForm.elements.minimum.value = (profile.minimumCents / 100).toFixed(2);
-  rateField.value = (profile.deliveryRates || []).map(deliveryRateLine).join("\n");
-  refreshNeighborhoods(profile.deliveryRates || []);
-  id("delivery-rate-status").textContent = "";
+  deliveryDraft = new Map((profile.deliveryRates || []).map(rate=>[normalized(rate.neighborhood),{
+    neighborhood:rate.neighborhood,active:rate.active !== false,fee:(rate.cents/100).toFixed(2).replace(".",",")
+  }]));
+  neighborhoodSearch.value = customNeighborhood.value = "";
+  renderNeighborhoods();
+  if (!neighborhoodCatalog) void fullNeighborhoods.then(names => {
+    neighborhoodCatalog = [...montesClarosNeighborhoods,...names];
+    if (view === "settings") renderNeighborhoods();
+  });
   storeForm.elements.shakeFlavors.value = (profile.shakeFlavors || ["Abacaxi ao vinho"]).join("\n");
   storeForm.elements.acceptingOrders.checked = profile.acceptingOrders;
   renderAvailability(profile.acceptingOrders);
@@ -274,7 +299,7 @@ storeForm.onsubmit = async event => {
   try {
     const fields = new FormData(storeForm);
     const body = Object.fromEntries(storeFields.map(name => [name,fields.get(name)]));
-    const deliveryRates = parseDeliveryRates(String(fields.get("deliveryRates") || ""));
+    const deliveryRates = getDeliveryRates();
     const shakeFlavors = String(fields.get("shakeFlavors") || "").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
     const profile = await request("store-profile",{method:"PUT",body:{...body,logoData:pendingLogo,customLogo,
       minimumCents:Math.round(Number(fields.get("minimum"))*100), acceptingOrders:fields.has("acceptingOrders"),deliveryRates,shakeFlavors}});
@@ -520,6 +545,7 @@ async function refreshPrinting(updateOptions = false) {
   if (view !== "printing" || revision !== printerRevision) return;
   renderPrinters(printers);
   renderPrintState(state, updateOptions);
+  return printers;
 }
 
 function renderPrinters({ devices, selection }) {
@@ -663,6 +689,7 @@ id("order-list").onclick = async event => {
 async function changePrinter(method, body, message) {
   if (printerChanging) return;
   printerChanging = true;
+  id("printer-find-status").textContent = "";
   ++printerRevision;
   const controls = ["printer-save","printer-remove","printer-find","printer","paper"].map(id);
   controls.forEach(control => { control.disabled = true; });
@@ -679,10 +706,34 @@ async function changePrinter(method, body, message) {
 
 id("printer-find").onclick = async () => {
   const button = id("printer-find");
+  const status = id("printer-find-status");
   button.disabled = true;
-  try { await refreshPrinting(); }
-  catch (error) { if (view === "printing") notify(error.message, true); }
-  finally { button.disabled = false; }
+  status.textContent = "Buscando impressoras… aguardando o agente no computador da loja.";
+  try {
+    let result = await refreshPrinting();
+    if (!result || printerChanging) return;
+    const started = result.checkedAt;
+    for (let retry = 0; retry < 5 && !result.devices.some(device => device.seen_at >= started); retry++) {
+      await new Promise(resolve => setTimeout(resolve,3500));
+      if (view !== "printing" || printerChanging) return;
+      result = await refreshPrinting();
+      if (!result || printerChanging) return;
+    }
+    const fresh = result.devices.some(device => device.seen_at >= started);
+    const count = result.devices.reduce((sum,device) => sum + device.names.length,0);
+    if (!result.devices.length) {
+      status.textContent = "Nenhum agente online. No computador da loja, confira se o ícone Sensação Mix está perto do relógio do Windows.";
+    } else if (!fresh) {
+      status.textContent = "O agente não respondeu à busca agora. A lista mostra as impressoras do último contato. Confira o agente e tente novamente.";
+    } else if (!count) {
+      status.textContent = "Agente online, mas nenhuma impressora encontrada. Confira se o Windows reconhece a impressora.";
+    } else {
+      status.textContent = count === 1 ? "1 impressora encontrada. Selecione e salve para usar." :
+        count + " impressoras encontradas. Escolha uma e salve para usar.";
+    }
+  } catch (error) {
+    if (view === "printing") status.textContent = error.message;
+  } finally { button.disabled = false; }
 };
 id("printer-remove").onclick = () => {
   const selected = printerSelection;
