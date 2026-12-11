@@ -5,6 +5,7 @@
 $ErrorActionPreference = "Stop"
 $root = Join-Path $env:LOCALAPPDATA "SensacaoMixPrinter"
 $agentPath = Join-Path $root "agente.ps1"
+$trayPath = Join-Path $root "bandeja.ps1"
 $configPath = Join-Path $root "config.json"
 $heartbeatPath = Join-Path $root "conexao.txt"
 $deviceId = [guid]::NewGuid().ToString()
@@ -110,12 +111,32 @@ function Send-Receipt {
   }
   Remove-Item -LiteralPath $receipt
 }
+function Find-DefaultPrinter($names) {
+  try {
+    $printers = @(Get-CimInstance -ClassName Win32_Printer -OperationTimeoutSec 5 | Where-Object {
+      $_.Name -in $names -and $_.PortName -notmatch '^(PORTPROMPT:|FILE:|NUL:)' -and
+      ($_.PortName -match '^(USB|LPT|COM)\d+|^(IP_|WSD|TCP|\\\\)' -or $_.Network) -and
+      $_.DriverName -notmatch 'PDF|XPS Document Writer|OneNote|Fax|Document Image Writer'
+    })
+  } catch { return }
+  $thermal = 'POS[\s_-]*80|(?:^|\W)(?:XP|Xprinter|Gprinter|RP)[\s_-]*80|80\s*mm'
+  $thermalPrinters = @($printers | Where-Object { "$($_.Name) $($_.DriverName)" -match $thermal })
+  $picked = $thermalPrinters | Where-Object Default | Select-Object -First 1
+  if(-not $picked -and $thermalPrinters.Count -eq 1){$picked = $thermalPrinters[0]}
+  if(-not $picked){$picked = $printers | Where-Object Default | Select-Object -First 1}
+  if(-not $picked -and $printers.Count -eq 1){$picked = $printers[0]}
+  if($picked){
+    $layout = if ("$($picked.Name) $($picked.DriverName)" -match $thermal) {"thermal80"} else {"driver"}
+    return @{name=$picked.Name;layout=$layout}
+  }
+}
 $selection = $null
 $nextReport = [datetime]::MinValue
 while($true){
   try {
     if([datetime]::UtcNow -ge $nextReport){
-      $device = @{ id = $cfg.deviceId; label = $env:COMPUTERNAME; names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters); version = 2 }
+      $device = @{ id = $cfg.deviceId; label = $env:COMPUTERNAME; names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters); version = 3 }
+      if(-not $selection -and $device.names.Count){$device.preferred = Find-DefaultPrinter $device.names}
       $selection = $null
       $state = Invoke-RestMethod -Method Post -Uri "$base/api/print/device" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes(($device | ConvertTo-Json -Compress))) -TimeoutSec 20
       $selection = $state.selection
@@ -149,8 +170,62 @@ while($true){
   Start-Sleep -Seconds 4
 }
 '@
+$tray = @'
+param(
+  [Parameter(Mandatory=$true)][string]$AgentPath,
+  [Parameter(Mandatory=$true)][string]$ConfigPath
+)
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$cfg = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+$panelUrl = $cfg.apiUrl.TrimEnd('/') + "/painel#printing"
+$heartbeat = Join-Path $PSScriptRoot "conexao.txt"
+$startTime = [datetime]::UtcNow
+$trayIcon = New-Object System.Windows.Forms.NotifyIcon
+$trayIcon.Icon = [System.Drawing.SystemIcons]::Application
+$trayIcon.Text = "Sensacao Mix - iniciando impressao"
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+$status = $menu.Items.Add("Conectando ao site...")
+$status.Enabled = $false
+$panel = $menu.Items.Add("Abrir painel de impressao")
+$panel.add_Click({ Start-Process $panelUrl })
+$trayIcon.ContextMenuStrip = $menu
+$trayIcon.add_DoubleClick({ Start-Process $panelUrl })
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 3000
+$worker = [PowerShell]::Create()
+try {
+  $null = $worker.AddCommand($AgentPath).AddParameter("ConfigPath",$ConfigPath)
+  $running = $worker.BeginInvoke()
+  $timer.add_Tick({
+    if($running.IsCompleted){
+      [System.Windows.Forms.Application]::ExitThread()
+      return
+    }
+    $signal = Get-Item -LiteralPath $heartbeat -ErrorAction SilentlyContinue
+    $connected = $signal -and $signal.LastWriteTimeUtc -ge $startTime -and
+      ([datetime]::UtcNow - $signal.LastWriteTimeUtc).TotalSeconds -lt 90
+    $status.Text = if($connected){"Agente conectado ao site"}else{"Aguardando conexao com o site"}
+    $trayIcon.Text = "Sensacao Mix - " + $status.Text
+  })
+  $trayIcon.Visible = $true
+  $timer.Start()
+  [System.Windows.Forms.Application]::Run()
+  if($running.IsCompleted){
+    $null = $worker.EndInvoke($running)
+    throw "O agente de impressao foi encerrado."
+  }
+} finally {
+  $timer.Dispose()
+  $trayIcon.Visible = $false
+  $trayIcon.Dispose()
+  $menu.Dispose()
+  $worker.Dispose()
+}
+'@
 $taskName = "Sensacao Mix - Impressora de pedidos"
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$agentPath+'" -ConfigPath "'+$configPath+'"')
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ('-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$trayPath+'" -AgentPath "'+$agentPath+'" -ConfigPath "'+$configPath+'"')
 $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $account
 $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 2)
@@ -160,6 +235,7 @@ if((Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State -
   Stop-ScheduledTask -TaskName $taskName
 }
 Set-Content -LiteralPath $agentPath -Value $agent -Encoding UTF8
+Set-Content -LiteralPath $trayPath -Value $tray -Encoding UTF8
 [ordered]@{apiUrl=$base;protectedToken=($PrinterToken | ConvertFrom-SecureString);deviceId=$deviceId} | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 $startedAt = [datetime]::UtcNow
 Register-ScheduledTask -TaskName $taskName -Principal $principal -Action $action -Trigger @($logonTrigger,$watchdog) -Settings $settings -Description "Imprime os pedidos da Sensacao Mix mesmo com o navegador fechado." -Force | Out-Null
@@ -168,7 +244,7 @@ for($attempt=0; $attempt -lt 12; $attempt++){
   Start-Sleep -Seconds 1
   $heartbeat = Get-Item -LiteralPath $heartbeatPath -ErrorAction SilentlyContinue
   if($heartbeat -and $heartbeat.LastWriteTimeUtc -ge $startedAt){
-    Write-Host "Conexao confirmada. O programa pode imprimir com o navegador fechado." -ForegroundColor Green
+    Write-Host "Conexao confirmada. Procure Sensacao Mix nos icones perto do relogio." -ForegroundColor Green
     return
   }
 }

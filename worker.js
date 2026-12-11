@@ -435,7 +435,7 @@ async function fetchHandler(request, env, ctx) {
       if (!env.PRINTER_TOKEN || request.headers.get("authorization") !== "Bearer " + env.PRINTER_TOKEN) {
         return json({ error: "Impressora não autorizada." }, 401);
       }
-      const { id, label, names, version } = await readJson(request, 32000);
+      const { id, label, names, version, preferred } = await readJson(request, 32000);
       if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !Array.isArray(names)) {
         return json({ error: "Dispositivo inválido." }, 400);
       }
@@ -443,7 +443,13 @@ async function fetchHandler(request, env, ctx) {
       const now = Date.now();
       const updates = [env.DB.prepare("INSERT OR REPLACE INTO printer_devices(id,label,names_json,seen_at) VALUES(?,?,?,?)")
         .bind(id, String(label || "Computador da loja").slice(0, 100), JSON.stringify(printers), now)];
-      if (version === 2) updates.push(env.DB.prepare("INSERT OR REPLACE INTO print_agents(device_id,seen_at) VALUES(?,?)").bind(id, now));
+      if (version === 2 || version === 3) {
+        updates.push(env.DB.prepare("INSERT OR REPLACE INTO print_agents(device_id,seen_at) VALUES(?,?)").bind(id, now));
+      }
+      if (version === 3 && printers.includes(preferred?.name) && ["thermal80","driver"].includes(preferred.layout)) {
+        updates.push(env.DB.prepare("INSERT OR IGNORE INTO printer_selection(slot,device_id,printer_name,layout) VALUES(1,?,?,?)")
+          .bind(id, preferred.name, preferred.layout));
+      }
       await env.DB.batch(updates);
       const selection = await env.DB.prepare("SELECT printer_name,layout FROM printer_selection WHERE slot=1 AND device_id=?").bind(id).first();
       return json({ selection: selection && printers.includes(selection.printer_name) ? selection : null });

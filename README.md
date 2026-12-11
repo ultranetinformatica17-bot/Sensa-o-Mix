@@ -17,8 +17,8 @@ Não coloque os segredos no repositório, em arquivos do site ou no código do n
 ## Impressão automática no Windows
 
 1. Instale o driver da impressora no Windows do computador da loja. Confirme que ela imprime uma página de teste do Windows.
-2. Execute `instalar-impressao.ps1` na conta do Windows que ficará aberta na loja. Digite o valor de `PRINTER_TOKEN` quando o instalador pedir. O agente inicia com essa conta e consulta a fila pela internet.
-3. Entre no painel da loja. Em **Impressão automática**, escolha a impressora e o papel. Use **Bobina térmica 80 mm** para a POS 80 ou **Padrão da impressora** para A4 e outros formatos configurados no driver.
+2. Em **Impressão**, baixe e execute **Instalar_Impressora_Sensacao_Mix.bat** na conta do Windows da loja. Informe o `PRINTER_TOKEN` na primeira instalação. O agente aparece na área de notificação perto do relógio, inicia com essa conta e volta a executar se for encerrado.
+3. Em **Impressão automática**, confirme a impressora detectada e o papel. Se houver mais de uma opção sem seleção automática, escolha no painel. Use **Bobina térmica 80 mm** para a POS 80 ou **Padrão da impressora** para A4 e outros formatos configurados no driver.
 4. Salve a escolha, pause a impressão automática e clique em **Imprimir comanda de teste**. O teste aparece na fila de impressão, sem cadastrar uma venda. Confira o papel, a acentuação e o corte.
 5. Ative a impressão automática, deixe **1 via** e confira um pedido de ponta a ponta. O status **Enviado ao Windows** confirma a entrega ao sistema de impressão. Confira também se a comanda saiu no papel.
 
