@@ -203,7 +203,8 @@
 
     const menuSections = [
       {id:"promocoes",name:"Promoção de açaí",icon:"🍇",subtitle:"Combos de açaí",matches:product=>/^promo-(trad|sens)-/.test(product.id)},
-      {id:"acai",name:"Açaí",icon:"🍧",subtitle:"Açaí ou cupuaçu, do seu jeito"},
+      {id:"acai",name:"Açaí",icon:"🍧"},
+      {id:"cupuacu",name:"Cupuaçu",icon:"🥣"},
       {id:"vitamina-acai",name:"Vitamina de açaí",icon:"🥤"},
       {id:"milkshake",name:"Milk-shake",icon:"🥤",subtitle:"Escolha o tamanho e aproveite"},
       {id:"hotdog",name:"Hot dogs",icon:"🌭",subtitle:"Hot dogs feitos na hora"},
@@ -211,8 +212,7 @@
       {id:"outras-promocoes",name:"Outras promoções",icon:"✨",matches:product=>!/^promo-(trad|sens)-|^combo-dog/.test(product.id)},
       {id:"bebidas",name:"Bebidas",icon:"🥤"},
       {id:"bomboniere",name:"Bomboniere",icon:"🍬"},
-      {id:"sorvetes",name:"Sorvetes",icon:"🍦"},
-      {id:"adicionais",name:"Adicionais",icon:"🍫",subtitle:"Complemente seu açaí e sobremesa"}
+      {id:"sorvetes",name:"Sorvetes",icon:"🍦"}
     ];
     const storefrontHeader = document.querySelector(".header");
     const menuToolbar = document.getElementById("menuToolbar");

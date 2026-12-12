@@ -338,10 +338,18 @@
   let catalogRequest;
   let available = new Map();
   const families = [
-    {id:"sizes-cup",name:"Açaí ou cupuaçu no copo",pattern:/^acai-(?:cop-\d+|1l)$/},
-    {id:"sizes-bowl",name:"Açaí ou cupuaçu na tigela",pattern:/^acai-tig-\d+$/},
+    {id:"sizes-cup",name:"no copo",pattern:/^acai-(?:cop-\d+|1l)$/,bases:["Açaí","Cupuaçu"]},
+    {id:"sizes-bowl",name:"na tigela",pattern:/^acai-tig-\d+$/,bases:["Açaí","Cupuaçu"]},
     {id:"sizes-shake",name:"Milk-shake",pattern:/^shake-\d+$/}
   ];
+  const cardsFor = family => (family.bases || [""]).map((base,index) => ({
+    id: base ? family.id + "-" + index : family.id,
+    name: base ? base + " " + family.name : family.name,
+    base, family
+  }));
+  const familyCards = families.flatMap(cardsFor);
+  const itemName = (product,choice) => choice === "Cupuaçu" && product.customization?.choice === "Base"
+    ? product.name.replace(/^Açaí/i,"Cupuaçu") : product.name;
   window.menuCards = list => {
     const variants = new Map(families.map(family => [family.id,list.filter(product => family.pattern.test(product.id))]));
     return list.flatMap(product => {
@@ -349,12 +357,12 @@
       if (!family) return [product];
       const sizes = variants.get(family.id);
       if (sizes[0] !== product) return [];
-      const card = {...product,id:family.id,name:family.name,desc:"Escolha o tamanho e personalize seu pedido.",
-        price:Math.min(...sizes.map(size => size.price)),from:true,photo:sizes.find(size => size.photo)?.photo};
-      return family.id === "sizes-cup" ? [
-        {...card,id:"sizes-acai",name:"Açaí no copo"},
-        {...card,id:"sizes-cupuacu",name:"Cupuaçu no copo",photo:sizes.find(size => size.cupuacuPhoto)?.cupuacuPhoto || card.photo}
-      ] : [card];
+      const photo = sizes.find(size => size.photo)?.photo;
+      const cupuacuPhoto = sizes.find(size => size.cupuacuPhoto)?.cupuacuPhoto;
+      return familyCards.filter(card => card.family === family).map(card => ({
+        ...product,id:card.id,name:card.name,cat:card.base || product.cat,desc:"Escolha o tamanho e personalize seu pedido.",
+        price:Math.min(...sizes.map(size => size.price)),from:true,photo:card.base === "Cupuaçu" ? cupuacuPhoto || photo : photo
+      }));
     });
   };
 
@@ -405,11 +413,12 @@
 
   function configureItem(id,index) {
     const existing = Number.isInteger(index) ? cart[index] : null;
-    const selectedBase = id === "sizes-acai" ? "Açaí" : id === "sizes-cupuacu" ? "Cupuaçu" : "";
-    const family = families.find(entry => entry.id === (selectedBase ? "sizes-cup" : id) || (existing && entry.pattern.test(id)));
+    const card = familyCards.find(entry => entry.id === id);
+    const family = card?.family || (existing && families.find(entry => entry.pattern.test(id)));
+    const selectedBase = card?.base || (family?.bases && (existing?.choice || family.bases[0])) || "";
     const choices = family ? [...available.values()].filter(product => family.pattern.test(product.id)).sort((a,b)=>a.price-b.price) :
       [available.get(id)].filter(Boolean);
-    if (!choices.length) return window.toast("Produto indisponível.");
+    if (!choices.length || choices[0].toppingGroup) return window.toast("Produto indisponível.");
     if (!existing) closeCart();
     const rule = choices[0].customization || {};
     const toppings = rule.toppings ? [...available.values()].filter(product => product.toppingGroup) : [];
@@ -422,13 +431,14 @@
           '</small></span>' + quantityControl(toppingName(addon), '<input type="hidden" value="0" data-addon="' + safe(addon.id) + '">',0,limit) +
           '</div>').join("") + '</fieldset>' : "";
     };
-    window.openModal(existing ? "Editar " + existing.name : selectedBase ? selectedBase + " no copo" : family?.name || choices[0].name,
-      '<form id="compose-item">' + (choices[0].photo ? '<div class="compose-photo">' + window.productPhoto(choices[0]) + '</div>' : '') +
+    const initialPhoto = selectedBase === "Cupuaçu" ? choices[0].cupuacuPhoto || choices[0].photo : choices[0].photo;
+    window.openModal(existing ? "Editar " + itemName(existing,selectedBase) : card?.name || choices[0].name,
+      '<form id="compose-item">' + (initialPhoto ? '<div class="compose-photo">' + window.productPhoto({...choices[0],name:card?.name || itemName(choices[0],selectedBase),photo:initialPhoto}) + '</div>' : '') +
       '<p>' + safe(family ? "Monte uma porção do seu jeito." : choices[0].desc) + '</p>' +
       (family ? '<label class="field">Tamanho<select name="sku" required><option value="">Escolha o tamanho</option>' +
         choices.map(p=>'<option value="' + safe(p.id) + '">' + safe(sizeName(p)) + ' · ' + money(p.price) + '</option>').join("") +
         '</select></label>' : '<input type="hidden" name="sku" value="' + safe(choices[0].id) + '">') +
-      (rule.values ? '<label class="field">' + safe(rule.choice) + '<select name="choice" required><option value="">Escolha uma opção</option>' +
+      (selectedBase ? '<input type="hidden" name="choice" value="' + safe(selectedBase) + '">' : rule.values ? '<label class="field">' + safe(rule.choice) + '<select name="choice" required><option value="">Escolha uma opção</option>' +
         rule.values.map(value=>'<option value="' + safe(value) + '">' + safe(value) + '</option>').join("") + '</select></label>' : '') +
       group("extra","Adicionais",20) + group("fruit","Frutas",6) +
       '<label class="field">Observação do item<textarea name="note" maxlength="180" placeholder="Ex.: sem cebola"></textarea></label>' +
@@ -494,7 +504,7 @@
       if (!product || selected.invalid) return;
       const summary = itemSummary(selected,product);
       if (summary.invalid) return;
-      const line = {...product,...selected,...summary};
+      const line = {...product,...selected,...summary,name:itemName(product,selected.choice)};
       if (existing && cart[index] === existing) cart[index]=line;
       else if (!existing) cart.push(line);
       else { closeModal(); openCart(); return window.toast("A sacola mudou. Abra o item novamente."); }
@@ -530,14 +540,14 @@
       if (!response.ok) throw new Error("O cardápio está temporariamente indisponível.");
       const menu = await response.json();
       renderPhotoCredits(menu);
-      products.splice(0, products.length, ...menu.filter(p => p.cat !== "Promoções").map(p => ({ ...p, hot: p.cat === "Hot dogs" })));
+      products.splice(0, products.length, ...menu.filter(p => p.cat !== "Promoções" && !p.toppingGroup).map(p => ({ ...p, hot: p.cat === "Hot dogs" })));
       promos.splice(0, promos.length, ...menu.filter(p => p.cat === "Promoções"));
       const updated = new Map(menu.map(p => [p.id, p]));
       available = updated;
       for (let i = cart.length - 1; i >= 0; i--) {
         const current = available.get(cart[i].id);
-        if (!current) cart.splice(i, 1);
-        else cart[i] = { ...cart[i], ...current, ...itemSummary(cart[i],current) };
+        if (!current || current.toppingGroup) cart.splice(i, 1);
+        else cart[i] = { ...cart[i], ...current, ...itemSummary(cart[i],current), name:itemName(current,cart[i].choice) };
       }
       saveCart(); renderCart(); renderCartCount(); renderProducts();
     }).finally(() => { catalogRequest = null; });

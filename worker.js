@@ -128,7 +128,7 @@ async function readCatalog(db, admin = false) {
     price: row.price_cents / 100, icon: row.icon, tag: row.tag, customization:optionsFor(row.id,shakeFlavors), toppingGroup:toppingGroup(row),
     photo: row.photo_version ? "/api/catalog-photo/" + encodeURIComponent(row.id) + "?v=" + encodeURIComponent(row.photo_version) : referencePhoto(row.id),
     ...(row.photo_version ? {} : {photoCredit:photoCredit(row.id)}),
-    ...(row.id.startsWith("acai-cop-") ? { cupuacuPhoto:referencePhoto("cupuaçu") } : {}),
+    ...(optionsFor(row.id,shakeFlavors).choice === "Base" ? { cupuacuPhoto:referencePhoto("cupuaçu") } : {}),
     ...(admin ? { active: !!row.active, stock: row.stock } : {})
   }));
 }
@@ -152,7 +152,7 @@ async function fetchHandler(request, env, ctx) {
   if (!url.pathname.startsWith("/api/")) {
     const asset = await env.ASSETS.fetch(request);
     if (url.pathname === "/" || url.pathname.endsWith(".html")) {
-      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=aceite31" defer></script>', { html: true }); } }).transform(asset);
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script src="/live.js?v=cardapio33" defer></script>', { html: true }); } }).transform(asset);
     }
     return asset;
   }
@@ -219,7 +219,7 @@ async function fetchHandler(request, env, ctx) {
       for (const item of requested) {
         const id = String(item?.id || "").slice(0, 80), product = catalog.get(id);
         const qty = Number(item?.qty);
-        if (!product?.active || !Number.isInteger(qty) || qty < 1 || qty > 30) {
+        if (!product?.active || toppingGroup(product) || !Number.isInteger(qty) || qty < 1 || qty > 30) {
           return json({error:"Há um item indisponível ou inválido. Revise a sacola."}, 409);
         }
         const baseQty = (baseQuantities.get(id) || 0) + qty;
@@ -239,7 +239,8 @@ async function fetchHandler(request, env, ctx) {
         if (Math.round(Number(item.price) * 100) !== configured.unitCents) {
           return json({error:"O preço de " + product.name + " mudou. Revise a sacola antes de confirmar."}, 409);
         }
-        items.push({id,name:product.name,qty,price:configured.unitCents/100,options:configured.labels});
+        const itemName = configured.labels[0] === "Base: Cupuaçu" ? product.name.replace(/^Açaí/i,"Cupuaçu") : product.name;
+        items.push({id,name:itemName,qty,price:configured.unitCents/100,options:configured.labels});
       }
       const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
       const payment = String(input.payment || "Pix na entrega");

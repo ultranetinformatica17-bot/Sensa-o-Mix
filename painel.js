@@ -533,12 +533,11 @@ async function refreshOrders() {
 
 function renderOrders() {
   id("order-stats").hidden = orderScope !== "today";
-  renderStats(id("order-stats"), [
-    [orderStats[pendingStatus] || 0, "Para analisar"],
-    [orderStats.Recebido || 0, "Recebidos"],
-    [orderStats["Em preparo"] || 0, "Em preparo"],
-    [orderStats["Saiu para entrega"] || 0, "Em entrega"]
-  ]);
+  for (const button of id("order-stats").querySelectorAll("[data-status]")) {
+    const count = button.querySelector("span");
+    if (count) count.textContent = orderStats[button.dataset.status] || 0;
+    button.setAttribute("aria-pressed",String(button.dataset.status === id("order-filter").value));
+  }
   id("order-pages").hidden = orderPage === 0 && !ordersHaveMore;
   id("order-prev").disabled = orderPage === 0;
   id("order-next").disabled = !ordersHaveMore;
@@ -642,11 +641,20 @@ document.querySelectorAll("[data-scope]").forEach(button => {
   button.onclick = () => {
     if (orderScope === button.dataset.scope) return;
     orderScope = button.dataset.scope;
+    id("order-filter").value = "";
+    id("history-status").hidden = orderScope !== "history";
     document.querySelectorAll("[data-scope]").forEach(tab => tab.setAttribute("aria-pressed",String(tab === button)));
     id("order-stats").hidden = orderScope !== "today";
     loadOrderPage(0);
   };
 });
+id("order-stats").onclick = event => {
+  const button = event.target.closest("button[data-status]");
+  if (!button || id("order-filter").value === button.dataset.status) return;
+  id("order-filter").value = button.dataset.status;
+  for (const entry of id("order-stats").querySelectorAll("button")) entry.setAttribute("aria-pressed",String(entry === button));
+  loadOrderPage(0);
+};
 id("order-search").oninput = () => loadOrderPage(0,250);
 id("order-filter").onchange = () => loadOrderPage(0);
 id("order-prev").onclick = () => loadOrderPage(orderPage - 1);

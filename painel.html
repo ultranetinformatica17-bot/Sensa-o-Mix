@@ -6,10 +6,10 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="./favicon.png?v=1" sizes="64x64" type="image/png" data-store-favicon>
   <title>Painel da loja | Sensação Mix</title>
-  <link rel="stylesheet" href="./painel.css?v=aceite32">
+  <link rel="stylesheet" href="./painel.css?v=pedidos33">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=icone2"></script>
-  <script src="./painel.js?v=aceite31" defer></script>
+  <script src="./painel.js?v=pedidos33" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -55,10 +55,16 @@
           <button type="button" class="secondary" data-scope="today" aria-pressed="true">Hoje</button>
           <button type="button" class="secondary" data-scope="history" aria-pressed="false">Histórico</button>
         </div>
-        <div id="order-stats" class="stats"></div>
+        <div id="order-stats" class="order-status-tabs" role="group" aria-label="Filtrar pedidos de hoje">
+          <button type="button" class="secondary" data-status="" aria-pressed="true">Todos</button>
+          <button type="button" class="secondary" data-status="Aguardando confirmação" aria-pressed="false">Para analisar <span>0</span></button>
+          <button type="button" class="secondary" data-status="Recebido" aria-pressed="false">Recebidos <span>0</span></button>
+          <button type="button" class="secondary" data-status="Em preparo" aria-pressed="false">Em preparo <span>0</span></button>
+          <button type="button" class="secondary" data-status="Saiu para entrega" aria-pressed="false">Em entrega <span>0</span></button>
+        </div>
         <div class="toolbar">
           <label>Buscar por cliente ou pedido<input id="order-search" type="search" placeholder="Nome, telefone ou código" maxlength="120"></label>
-          <label>Status<select id="order-filter"><option value="">Todos</option></select></label>
+          <label id="history-status" hidden>Status<select id="order-filter"><option value="">Todos</option></select></label>
         </div>
         <div id="order-list" class="order-list"></div>
         <nav id="order-pages" class="order-pages" aria-label="Páginas de pedidos" hidden>
