@@ -4,6 +4,7 @@
 .wrangler/**
 wrangler.jsonc
 worker.js
+order-push.js
 catalog-defaults.js
 printing.js
 whatsapp.js

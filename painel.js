@@ -1,7 +1,7 @@
 const categories = ["Açaí", "Hot dogs", "Milk-shake", "Sorvetes", "Adicionais", "Bebidas", "Promoções", "Vitamina de açaí", "Bomboniere"];
 const orderStatuses = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu para entrega", "Entregue", "Cancelado"];
 const pendingStatus = "Aguardando confirmação";
-const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp", settings:"Configurações da loja" };
+const viewTitles = { orders: "Pedidos", menu: "Cardápio e estoque", printing: "Impressão", whatsapp:"WhatsApp", notifications:"Notificações do app", settings:"Configurações da loja" };
 const printLabels = {
   waiting: "Aguardando", printing: "Enviando", sent: "Enviado ao Windows",
   failed: "Falhou", review: "Conferir na loja", cancelled: "Cancelado"
@@ -90,6 +90,10 @@ async function refresh() {
       if (!printerChanging) await refreshPrinting(true);
     } else if (current === "whatsapp") {
       renderWhatsApp(await request("whatsapp"));
+    } else if (current === "notifications") {
+      const {total} = await request("push/promotion");
+      id("promotion-audience").textContent = total + (total === 1 ? " aparelho inscrito em promoções." : " aparelhos inscritos em promoções.");
+      id("promotion-notice").querySelector("button").disabled = total === 0;
     } else if (current === "settings") {
       renderStoreSettings(await request("store-profile"));
     } else {
@@ -99,6 +103,21 @@ async function refresh() {
     if (current === view) notify(error.message, true);
   }
 }
+
+id("promotion-notice").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const message = form.elements.message.value.trim();
+  if (!message || !confirm("Enviar esta promoção aos aparelhos inscritos?")) return;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const {queued} = await request("push/promotion",{method:"POST",body:{message}});
+    form.reset();
+    notify(queued ? "Promoção entrou na fila de envio." : "Nenhum aparelho inscrito em promoções.");
+  } catch (error) { notify(error.message,true); }
+  finally { button.disabled = false; }
+};
 
 const storeForm = id("store-settings");
 const storeFields = ["name","address","area","city","phone","instagram","facebook","primary","accent","heroMode","heroGreeting","heroTitle","heroPromotion"];

@@ -893,6 +893,7 @@
       }
       cart.length = 0; saveCart(); renderCart(); renderCartCount(); closeModal();
       window.showLiveTracking(data.order);
+      window.orderApp?.watchIfEnabled(data.order.id).catch(() => {});
     } catch (error) {
       if (button) { button.disabled = false; button.textContent = "Confirmar pedido"; }
       window.toast(error.message || "Falha ao enviar. Tente novamente.");
@@ -901,6 +902,8 @@
 
   window.showLiveTracking = async order => {
     window.openModal("Pedido enviado", '<div class="order-status" id="liveTrack"><p>Pedido <b>#' + safe(order.id) + '</b></p><span class="status-pill">' + safe(order.status) + '</span><p>Total: <b>' + money(order.total) + '</b></p><div class="notice" role="status">Aguarde a confirmação da loja.</div><button class="full-btn" onclick="closeModal()">Voltar ao cardápio</button></div>');
+    const tracking = document.getElementById("liveTrack");
+    if (window.orderApp) tracking.querySelector(".full-btn").before(window.orderApp.watchButton(order.id));
     const refresh = async () => {
       const response = await api("/orders/" + encodeURIComponent(order.id));
       if (!response.ok) return;

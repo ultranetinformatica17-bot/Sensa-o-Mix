@@ -1,6 +1,11 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <link rel="manifest" href="/cardapio-app.webmanifest">
+  <link rel="apple-touch-icon" href="/app-icon-192.png">
+  <meta name="theme-color" content="#321130">
+  <link rel="stylesheet" href="/cardapio-app.css?v=1">
+  <script src="/cardapio-app.js?v=1" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex">
@@ -8,7 +13,7 @@
   <title>Minha conta | Sensação Mix</title>
   <link rel="stylesheet" href="./painel.css">
   <meta name="referrer" content="no-referrer">
-  <script defer src="./conta.js?v=aceite31"></script>
+  <script defer src="./conta.js?v=app36"></script>
   <style>
     body{background:#fbf7fa}
     .account-header{background:#321130;color:#fff;padding:12px max(16px,calc((100% - 960px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -38,6 +43,7 @@
     <a href="./" id="menu-link">Voltar ao cardápio</a>
   </header>
   <main class="account-wrap">
+    <button type="button" class="app-link" id="app-preferences" aria-controls="app-controls" aria-expanded="false">Aplicativo e notificações</button><div id="app-controls" hidden></div>
     <p id="loading" role="status">Carregando sua conta…</p>
     <section id="account" hidden>
       <div class="account-heading">

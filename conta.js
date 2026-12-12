@@ -93,6 +93,9 @@ function renderOrders(entries,hasMore) {
     card.append(title,node("p",status,"account-status"),
       node("p",[dateTime.format(new Date(order.createdAt)),fulfillment].filter(Boolean).join(" · "),"order-meta"));
     if (items.childElementCount) card.append(items);
+    if (window.orderApp && !["Entregue","Cancelado","Recusado"].includes(order.status) && /^SM[A-F0-9]{20}$/.test(order.id)) {
+      card.append(window.orderApp.watchButton(order.id));
+    }
     return card;
   });
   id("customer-orders").replaceChildren(...(cards.length ? cards : [

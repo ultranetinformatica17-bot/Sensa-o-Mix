@@ -1,0 +1,12 @@
+.app-settings{border:1px solid #e9deea;border-radius:12px;padding:13px;background:#fff;color:#321130;display:grid;gap:8px}
+.app-settings p{margin:0}
+.app-settings button,.app-link{font:inherit;font-weight:650;cursor:pointer}
+.app-settings button{border:1px solid #e9deea;border-radius:8px;background:#fff;color:#321130;padding:7px 10px}
+.app-settings button[data-primary]{background:#ffcf42;border-color:#ffcf42}
+.app-link{border:0;border-radius:7px;background:transparent;color:inherit;padding:4px;text-align:left}
+.app-install{position:fixed;right:max(14px,env(safe-area-inset-right));left:auto;bottom:calc(14px + env(safe-area-inset-bottom));max-width:min(380px,calc(100% - 28px));z-index:50;box-shadow:0 8px 24px #32113030}
+body:has(.floating-cart:not([hidden])) .app-install{bottom:calc(76px + env(safe-area-inset-bottom))}
+body:has(#modalBackdrop.open) .app-install{display:none}
+.app-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.app-feedback{font-size:.85em}
+.app-order-button{justify-self:start}

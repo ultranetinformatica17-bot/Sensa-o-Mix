@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="./painel.css?v=pedidos35">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=icone2"></script>
-  <script src="./painel.js?v=pedidos33" defer></script>
+  <script src="./painel.js?v=app36" defer></script>
 </head>
 <body>
   <main id="login" class="login-page" hidden>
@@ -32,6 +32,7 @@
         <button type="button" data-view="menu">Cardápio e estoque</button>
         <button type="button" data-view="printing">Impressão</button>
         <button type="button" data-view="whatsapp">WhatsApp</button>
+        <button type="button" data-view="notifications">Notificações do app</button>
         <button type="button" data-view="settings">Configurações</button>
       </nav>
       <div class="sidebar-bottom">
@@ -163,6 +164,18 @@
           <div id="whatsapp-activity"></div>
         </div>
       </section>
+      <section id="notifications-view" aria-labelledby="heading" hidden>
+        <article class="surface printer-card">
+          <h2>Promoções no aplicativo</h2>
+          <p>Os avisos de pedido são enviados automaticamente para quem os ativou.</p>
+          <p id="promotion-audience" role="status"></p>
+          <form id="promotion-notice">
+            <label>Mensagem da promoção<textarea name="message" maxlength="160" rows="3" required></textarea></label>
+            <button class="primary" type="submit">Enviar promoção</button>
+          </form>
+        </article>
+      </section>
+
       <section id="settings-view" aria-labelledby="heading" hidden>
         <div class="surface printer-card">
           <form id="store-settings">
