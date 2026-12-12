@@ -100,7 +100,11 @@ dialog::backdrop{background:#230b22a8}
 .store-switch span[data-open=false]{color:#9e344c}
 .order-tabs{margin-bottom:14px}
 .order-tabs [aria-pressed=true],.order-status-tabs [aria-pressed=true]{color:#fff;background:var(--brand-primary,#461044);border-color:var(--brand-primary,#461044)}
-.order-status-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:14px}
+.order-controls,.order-status-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.order-controls{margin-bottom:14px}
+.order-controls #order-search{flex:1 1 210px;min-height:36px;padding:6px 10px;font-size:.9rem}
+.order-controls #history-status{display:flex;align-items:center}
+.order-controls #order-filter{width:auto;min-height:36px;padding:6px 10px}
 .order-status-tabs button{padding:6px 9px;font-size:.84rem;min-height:34px}
 .order-status-tabs button span{margin-left:2px;font-variant-numeric:tabular-nums}
 .order-pages{justify-content:center;margin-top:16px}
