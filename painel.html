@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <link rel="icon" href="./favicon.png?v=1" sizes="64x64" type="image/png" data-store-favicon>
   <title>Painel da loja | Sensação Mix</title>
-  <link rel="stylesheet" href="./painel.css?v=pedidos34">
+  <link rel="stylesheet" href="./painel.css?v=pedidos35">
   <link rel="stylesheet" href="./identidade.css?v=1">
   <script defer src="./identidade.js?v=icone2"></script>
   <script src="./painel.js?v=pedidos33" defer></script>
@@ -63,7 +63,10 @@
             <button type="button" class="secondary" data-status="Em preparo" aria-pressed="false">Em preparo <span>0</span></button>
             <button type="button" class="secondary" data-status="Saiu para entrega" aria-pressed="false">Em entrega <span>0</span></button>
           </div>
-          <input id="order-search" type="search" aria-label="Buscar por cliente ou pedido" placeholder="Buscar nome, telefone ou pedido" maxlength="120">
+          <label class="order-search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="order-search" type="search" aria-label="Buscar por cliente ou pedido" placeholder="Buscar nome, telefone ou pedido" maxlength="120">
+          </label>
           <label id="history-status" hidden>Status<select id="order-filter"><option value="">Todos</option></select></label>
         </div>
         <div id="order-list" class="order-list"></div>

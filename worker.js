@@ -9,14 +9,9 @@ const ORDER_STATUSES = ["Recebido", "Em preparo", "Pronto para retirada", "Saiu 
 const pendingStatus = "Aguardando confirmação";
 const refusedStatus = "Recusado";
 const localDay = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"});
-const accentVariants = {a:"aáàâãäÁÀÂÃÄ",e:"eéèêëÉÈÊË",i:"iíìîïÍÌÎÏ",o:"oóòôõöÓÒÔÕÖ",u:"uúùûüÚÙÛÜ",c:"cçÇ"};
-function orderSearchPattern(query) {
-  const plain = query.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
-  return "*" + [...plain].map(char => {
-    if (Object.hasOwn(accentVariants,char)) return "[" + accentVariants[char] + "]";
-    return "*?[]".includes(char) ? "[" + char + "]" : char;
-  }).join("") + "*";
-}
+const orderNameSql = Object.entries({a:"áàâãä",e:"éèêë",i:"íìîï",o:"óòôõö",u:"úùûü",c:"ç"})
+  .reduce((expression,[base,accents]) => [...accents + accents.toUpperCase()].reduce(
+    (name,accent) => `replace(${name},'${accent}','${base}')`, expression), "lower(o.customer_name)");
 async function listAdminOrders(db, params) {
   const scope = params.get("scope");
   const conditions = [];
@@ -45,8 +40,8 @@ async function listAdminOrders(db, params) {
     const query = (params.get("q") || "").trim().slice(0,120);
     if (query) {
       const phone = /^[+()\d .-]+$/.test(query) ? query.replace(/\D/g,"").replace(/^55(?=\d{10,11}$)/,"") : query;
-      conditions.push("(lower(o.customer_name) GLOB ? OR instr(lower(o.id),?) > 0 OR instr(o.customer_phone,?) > 0)");
-      args.push(orderSearchPattern(query),query.toLowerCase().replace(/^#/,"") || query,phone || query);
+      conditions.push(`(instr(${orderNameSql},?) > 0 OR instr(lower(o.id),?) > 0 OR instr(o.customer_phone,?) > 0)`);
+      args.push(query.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase(),query.toLowerCase().replace(/^#/,"") || query,phone || query);
     }
   }
   const page = Math.max(0,Math.min(100000,Number.parseInt(params.get("page"),10) || 0));

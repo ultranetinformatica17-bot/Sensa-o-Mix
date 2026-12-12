@@ -102,7 +102,9 @@ dialog::backdrop{background:#230b22a8}
 .order-tabs [aria-pressed=true],.order-status-tabs [aria-pressed=true]{color:#fff;background:var(--brand-primary,#461044);border-color:var(--brand-primary,#461044)}
 .order-controls,.order-status-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .order-controls{margin-bottom:14px}
-.order-controls #order-search{flex:1 1 210px;min-height:36px;padding:6px 10px;font-size:.9rem}
+.order-search{position:relative;flex:0 1 330px;min-width:min(210px,100%);color:var(--muted)}
+.order-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none}
+.order-search input{min-height:36px;padding:6px 10px 6px 33px;font-size:.9rem;font-weight:400;color:#271528}
 .order-controls #history-status{display:flex;align-items:center}
 .order-controls #order-filter{width:auto;min-height:36px;padding:6px 10px}
 .order-status-tabs button{padding:6px 9px;font-size:.84rem;min-height:34px}
